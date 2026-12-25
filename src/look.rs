@@ -26,6 +26,10 @@ pub struct Desk {
     pub places: Box<dyn Fn() -> Vec<Root> + Send + Sync>,
     /// Searches names, everywhere or below a folder.
     pub find: Box<Find>,
+    /// Files that were opened lately, newest first.
+    pub recent: Box<dyn Fn() -> Vec<PathBuf> + Send + Sync>,
+    /// Folders in the sidebar.
+    pub pins: Box<dyn Fn() -> Vec<PathBuf> + Send + Sync>,
 }
 
 pub struct Item {
@@ -79,6 +83,32 @@ fn about(entry: &Entry) -> String {
     if entry.is_dir { String::new() } else { format!("{}, {time}", format_size(entry.size)) }
 }
 
+/// For the first screen of the phone: files that were opened lately, and the folders in the sidebar.
+/// Only what the phone could also reach folder by folder.
+pub fn shortcuts(desk: &Desk) -> (Vec<Item>, Vec<Item>) {
+    const FILES: usize = 5;
+    let places = (desk.places)();
+    let recent = (desk.recent)().into_iter().filter_map(|file| {
+        let path = path_for(&places, &file)?;
+        let entry = crate::cleanup::entry(file.clone(), &file.metadata().ok().filter(|m| m.is_file())?);
+        Some(Item { name: name(&file), path, about: about(&entry), folder: false })
+    });
+    let pins = (desk.pins)().into_iter().filter(|pin| !places.iter().any(|p| p.path == *pin)).filter_map(|pin| {
+        let path = path_for(&places, &pin)?;
+        pin.is_dir().then(|| Item { name: name(&pin), path, about: String::new(), folder: true })
+    });
+    (recent.take(FILES).collect(), pins.collect())
+}
+
+/// What a phone calls this place on the disk. `None` when it may not go there.
+fn path_for(places: &[Root], full: &Path) -> Option<String> {
+    let place = places.iter().filter(|p| full.starts_with(&p.path)).max_by_key(|p| p.path.as_os_str().len())?;
+    let rest: Vec<_> = full.strip_prefix(&place.path).ok()?.iter().map(|part| part.to_string_lossy()).collect();
+    let path = format!("{}/{}", place.key, rest.join("/"));
+    real(places, &path).ok()?;
+    Some(path)
+}
+
 /// By name, below `path`. And whether there is more than what is given.
 pub fn search(desk: &Desk, path: &str, query: &str) -> Outcome<(Vec<Item>, bool)> {
     let places = (desk.places)();
@@ -86,10 +116,7 @@ pub fn search(desk: &Desk, path: &str, query: &str) -> Outcome<(Vec<Item>, bool)
     let (hits, total) = (desk.find)(query, inside.as_deref())?;
     let more = total > hits.len();
     let item = |hit: PathBuf| {
-        let place = places.iter().filter(|p| hit.starts_with(&p.path)).max_by_key(|p| p.path.as_os_str().len())?;
-        let rest: Vec<_> = hit.strip_prefix(&place.path).ok()?.iter().map(|part| part.to_string_lossy()).collect();
-        let path = format!("{}/{}", place.key, rest.join("/"));
-        real(&places, &path).ok()?;
+        let path = path_for(&places, &hit)?;
         let about = format!("Di {}", path.rsplit_once('/')?.0);
         Some(Item { name: name(&hit), path, about, folder: hit.is_dir() })
     };
@@ -120,6 +147,8 @@ pub fn desk_of(places: Vec<(&'static str, PathBuf)>) -> Desk {
             let hits: Vec<PathBuf> = hits.map(|h| h.path).collect();
             Ok((hits.clone(), hits.len()))
         }),
+        recent: Box::new(Vec::new),
+        pins: Box::new(Vec::new),
     }
 }
 
@@ -166,6 +195,25 @@ mod tests {
         ] {
             assert!(open(&roots, bad).is_err(), "{bad}");
         }
+
+        // The first screen of the phone holds only what `open` and `list` would give too.
+        let mut roots = roots;
+        let at = |paths: &[&str]| paths.iter().map(|p| base.join(p)).collect::<Vec<_>>();
+        let files = at(&[
+            "Dokumen/Surat/2026/Undangan é.txt", "Rahasia/gaji.txt", "Dokumen/pintu/gaji.txt", "Dokumen/sembunyi.txt", "Dokumen/.env",
+            "Dokumen/.ssh/kunci undangan.txt", "Dokumen/sudah dihapus.txt", "Dokumen/Surat", "Dokumen/catatan.txt",
+        ]);
+        let pins = at(&["Dokumen/Surat/2026", "Dokumen", "Rahasia", "Dokumen/pintu", "Dokumen/.ssh", "Dokumen/hilang", "Dokumen/catatan.txt"]);
+        roots.recent = Box::new(move || files.clone());
+        roots.pins = Box::new(move || pins.clone());
+        let (recent, pinned) = shortcuts(&roots);
+        assert!(recent[0].about.starts_with("3 B, ") && recent.iter().all(|i| !i.folder && open(&roots, &i.path).is_ok()));
+        assert!(pinned.iter().all(|i| i.folder && list(&roots, &i.path).is_ok()));
+        assert_eq!(names(recent), ["C:/2026/Undangan é.txt", "Documents/catatan.txt"]);
+        assert_eq!(names(pinned), ["C:/2026"]);
+        let many = vec![base.join("Dokumen/catatan.txt"); 9];
+        roots.recent = Box::new(move || many.clone());
+        assert_eq!(shortcuts(&roots).0.len(), 5);
         assert!(list(&roots, "Documents/pintu").is_err() && list(&roots, "Documents/..").is_err());
         fs::remove_dir(base.join("Dokumen/pintu")).unwrap();
         fs::remove_dir_all(base).unwrap();
