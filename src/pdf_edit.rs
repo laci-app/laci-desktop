@@ -892,7 +892,7 @@ impl State {
             menu.push(item(PdfDo::Later, "Geser ke belakang", "Ctrl+Kanan", false));
         }
         if !e.book.redo.is_empty() {
-            menu.push(item(PdfDo::Redo, "Ulangi", "Ctrl+Y", true));
+            menu.push(item(PdfDo::Redo, "Redo", "Ctrl+Y", true));
         }
         menu.push(item(PdfDo::SaveLocked, "Simpan dengan kata sandi", "", true));
         if e.page.is_none() && !e.book.picked.is_empty() {
