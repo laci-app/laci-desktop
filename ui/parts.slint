@@ -1,0 +1,304 @@
+import { Theme } from "theme.slint";
+
+// The words that appear below an icon button when the mouse rests on it. The window
+// draws them on top of everything, so no card can cut them off.
+export global Tip {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
+}
+
+export component Icon inherits Image {
+    in property <string> name;
+    width: 18px;
+    height: 18px;
+    colorize: Theme.fg;
+    source: name == "search" ? @image-url("icons/search.svg")
+        : name == "list" ? @image-url("icons/list.svg")
+        : name == "grid" ? @image-url("icons/grid.svg")
+        : name == "back" ? @image-url("icons/back.svg")
+        : name == "forward" ? @image-url("icons/forward.svg")
+        : name == "up" ? @image-url("icons/up.svg")
+        : name == "close" ? @image-url("icons/close.svg")
+        : name == "plus" ? @image-url("icons/plus.svg")
+        : name == "down" ? @image-url("icons/down.svg")
+        : name == "desktop" ? @image-url("icons/desktop.svg")
+        : name == "download" ? @image-url("icons/download.svg")
+        : name == "picture" ? @image-url("icons/picture.svg")
+        : name == "drive" ? @image-url("icons/drive.svg")
+        : name == "copy" ? @image-url("icons/copy.svg")
+        : name == "cut" ? @image-url("icons/cut.svg")
+        : name == "paste" ? @image-url("icons/paste.svg")
+        : name == "rename" ? @image-url("icons/rename.svg")
+        : name == "trash" ? @image-url("icons/trash.svg")
+        : name == "more" ? @image-url("icons/more.svg")
+        : name == "folder-plus" ? @image-url("icons/folder-plus.svg")
+        : name == "phone" ? @image-url("icons/phone.svg")
+        : name == "settings" ? @image-url("icons/settings.svg")
+        : name == "broom" ? @image-url("icons/broom.svg")
+        : name == "folder" ? @image-url("icons/folder.svg")
+        : name == "check" ? @image-url("icons/check.svg")
+        : name == "pin" ? @image-url("icons/pin.svg")
+        : name == "filter" ? @image-url("icons/filter.svg")
+        : name == "sort" ? @image-url("icons/sort.svg")
+        : name == "panel" ? @image-url("icons/panel.svg")
+        : name == "clock" ? @image-url("icons/clock.svg")
+        : name == "video" ? @image-url("icons/video.svg")
+        : name == "music" ? @image-url("icons/music.svg")
+        : name == "cloud" ? @image-url("icons/cloud.svg")
+        : name == "sheet" ? @image-url("icons/sheet.svg")
+        : name == "slides" ? @image-url("icons/slides.svg")
+        : name == "zip" ? @image-url("icons/zip.svg")
+        : name == "rotate" ? @image-url("icons/rotate.svg")
+        : name == "undo" ? @image-url("icons/undo.svg")
+        : name == "minus" ? @image-url("icons/minus.svg")
+        : name == "text" ? @image-url("icons/text.svg")
+        : name == "app-file" ? @image-url("icons/app-file.svg")
+        : @image-url("icons/document.svg");
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> checked;
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    background: checked ? Theme.active : touch.has-hover && enabled ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { root.clicked(); }
+    Icon {
+        name: icon;
+        opacity: enabled ? 1 : 0.35;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        changed has-hover => {
+            if self.has-hover {
+                Tip.x = root.absolute-position.x + root.width / 2;
+                Tip.y = root.absolute-position.y + root.height + 6px;
+                Tip.text = root.label;
+            } else if Tip.text == root.label {
+                Tip.text = "";
+            }
+        }
+        clicked => { Tip.text = ""; root.clicked(); }
+    }
+}
+
+// A button with words. The quiet one has no background until the mouse is on it.
+export component TextButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    // For the dark bar at the bottom.
+    in property <color> ink: primary ? Theme.primary-fg : Theme.fg;
+    callback clicked <=> touch.clicked;
+    height: 36px;
+    horizontal-stretch: 0;
+    border-radius: 8px;
+    opacity: enabled ? 1 : 0.45;
+    background: primary ? (touch.has-hover ? Theme.primary-hover : Theme.primary)
+        : touch.has-hover && enabled ? ink.with-alpha(8%) : transparent;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { touch.clicked(); }
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == " " {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    if keys.has-focus : Rectangle { border-width: 2px; border-color: Theme.accent; border-radius: 8px; }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        if icon != "" : VerticalLayout { alignment: center; Icon { name: icon; width: 16px; height: 16px; colorize: ink; } }
+        Text { text: root.text; color: ink; font-size: Theme.body; font-weight: 500; vertical-alignment: center; }
+    }
+    touch := TouchArea { enabled: root.enabled; }
+}
+
+export component Field inherits Rectangle {
+    in property <string> label;
+    in-out property <string> text <=> input.text;
+    out property <bool> has-focus: input.has-focus;
+    callback edited(string);
+    callback accepted();
+    callback escaped();
+    public function take-focus() { input.focus(); input.select-all(); }
+    // Leaves the extension out, as Explorer does.
+    public function select-start(length: int) { input.focus(); input.set-selection-offsets(0, length); }
+    height: 36px;
+    background: Theme.canvas;
+    border-radius: 8px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.line-strong;
+    clip: true;
+    input := TextInput {
+        x: 10px;
+        width: parent.width - 20px;
+        height: 100%;
+        color: Theme.fg;
+        font-size: Theme.body;
+        selection-background-color: Theme.accent-subtle;
+        selection-foreground-color: Theme.fg;
+        vertical-alignment: center;
+        single-line: true;
+        accessible-label: root.label;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                root.escaped();
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+// A switch between a few choices, with words or icons.
+export component Segments inherits Rectangle {
+    in property <[string]> labels;
+    in property <[string]> icons;
+    in property <int> current;
+    callback picked(int);
+    height: 36px;
+    horizontal-stretch: 0;
+    border-radius: 10px;
+    background: Theme.canvas;
+    border-width: 1px;
+    border-color: Theme.line;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for label[i] in labels : Rectangle {
+            border-radius: 7px;
+            background: i == current ? Theme.active : touch.has-hover ? Theme.hover : transparent;
+            accessible-role: button;
+            accessible-label: label;
+            accessible-checkable: true;
+            accessible-checked: i == current;
+            accessible-action-default => { root.picked(i); }
+            HorizontalLayout {
+                padding-left: icons.length > 0 ? 9px : 14px;
+                padding-right: self.padding-left;
+                if icons.length > 0 : VerticalLayout { alignment: center; Icon { name: icons[i]; width: 16px; height: 16px; colorize: i == current ? Theme.fg : Theme.fg-muted; } }
+                if icons.length == 0 : Text { text: label; color: i == current ? Theme.fg : Theme.fg-muted; font-size: Theme.caption; font-weight: 500; vertical-alignment: center; }
+            }
+            touch := TouchArea {
+                clicked => { root.picked(i); }
+                changed has-hover => {
+                    if self.has-hover && icons.length > 0 {
+                        Tip.x = parent.absolute-position.x + parent.width / 2;
+                        Tip.y = parent.absolute-position.y + parent.height + 9px;
+                        Tip.text = label;
+                    } else if Tip.text == label { Tip.text = ""; }
+                }
+            }
+        }
+    }
+}
+
+// A small number or size at the end of a line.
+export component Badge inherits Rectangle {
+    in property <string> text;
+    height: 22px;
+    border-radius: 6px;
+    background: Theme.dark ? Theme.active : Theme.canvas;
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+        Text { text: root.text; color: Theme.fg-muted; font-size: Theme.small; vertical-alignment: center; }
+    }
+}
+
+// The drawing of a folder. Papers stick out when something is in it.
+export component FolderPicture inherits Image {
+    in property <bool> full;
+    source: Theme.dark ? (full ? @image-url("icons/folder-dark-full.svg") : @image-url("icons/folder-dark.svg"))
+        : (full ? @image-url("icons/folder-light-full.svg") : @image-url("icons/folder-light.svg"));
+    image-fit: contain;
+}
+
+// A sheet of paper with the type on it, for files without a picture of their own.
+export component PaperPicture inherits Image {
+    in property <string> kind;
+    source: Theme.dark ? @image-url("icons/paper-dark.svg") : @image-url("icons/paper-light.svg");
+    image-fit: contain;
+    Text { y: parent.height * 58%; text: kind; color: Theme.fg-muted; font-size: 13px; font-weight: 600; }
+}
+
+// A box with a check mark, to select files without the Ctrl key.
+export component CheckBox inherits Rectangle {
+    in property <bool> checked;
+    callback clicked <=> touch.clicked;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border-width: checked ? 0px : 1px;
+    border-color: Theme.line-strong;
+    background: checked ? Theme.accent : Theme.card;
+    if checked : Icon { name: "check"; width: 14px; height: 14px; colorize: Theme.card; }
+    touch := TouchArea { }
+}
+
+// A setting that is on or off.
+export component SwitchRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback flipped();
+    height: 34px;
+    accessible-role: switch;
+    accessible-label: text;
+    accessible-checkable: true;
+    accessible-checked: on;
+    accessible-action-default => { root.flipped(); }
+    keys := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == " " {
+                root.flipped();
+                return accept;
+            }
+            reject
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        Text { text: root.text; color: Theme.fg; font-size: Theme.body; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 38px;
+                height: 22px;
+                border-radius: 11px;
+                border-width: keys.has-focus ? 2px : 0px;
+                border-color: Theme.accent;
+                background: on ? Theme.primary : Theme.line-strong;
+                Rectangle {
+                    x: on ? parent.width - self.width - 3px : 3px;
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 8px;
+                    background: Theme.card;
+                    animate x { duration: 120ms; easing: ease-out; }
+                }
+            }
+        }
+    }
+    TouchArea { clicked => { root.flipped(); } }
+}
