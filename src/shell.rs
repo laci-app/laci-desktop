@@ -5,6 +5,9 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use windows::ApplicationModel::DataTransfer::{DataRequestedEventArgs, DataTransferManager};
+use windows::Foundation::TypedEventHandler;
+use windows::Storage::{IStorageItem, StorageFile};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx, IPersistFile,
@@ -13,6 +16,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
     BHID_SFUIObject, CMF_EXTENDEDVERBS, CMF_NORMAL, CMINVOKECOMMANDINFO, DefSubclassProc, IContextMenu, IContextMenu2,
+    IDataTransferManagerInterop,
     ILFree, IShellLinkW, RemoveWindowSubclass, SHCreateShellItemArrayFromIDLists, SHObjectProperties,
     SHOP_FILEPATH, SHParseDisplayName, SLGP_RAWPATH, SetWindowSubclass, ShellLink,
 };
@@ -20,7 +24,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreatePopupMenu, DestroyMenu, GetCursorPos, HMENU, SW_SHOWNORMAL, TPM_RETURNCMD, TPM_RIGHTBUTTON,
     TrackPopupMenuEx, WM_DRAWITEM, WM_INITMENUPOPUP, WM_MEASUREITEM,
 };
-use windows::core::{HSTRING, Interface, PCSTR, PCWSTR, Result};
+use windows::core::{AgileReference, HSTRING, Interface, PCSTR, PCWSTR, Result};
+use windows_collections::IIterable;
 
 thread_local! {
     /// The menu on screen. Its submenus ("Send to") fill themselves through our window.
@@ -103,6 +108,37 @@ pub fn windows_menu(window: isize, files: &[PathBuf]) -> Result<()> {
 pub fn command(window: isize, files: &[PathBuf], name: &str) -> Result<()> {
     let name = std::ffi::CString::new(name).expect("names have no zero in them");
     with_menu(files, |menu, _| invoke(menu, HWND(window as *mut _), PCSTR(name.as_ptr().cast())))
+}
+
+thread_local! {
+    /// Answers the share window with the files. The one before it has to go first.
+    static SHARING: RefCell<Option<(DataTransferManager, i64)>> = const { RefCell::new(None) };
+}
+
+/// These files as Windows wants them for sharing. Not on the thread of the window.
+pub fn to_share(files: &[PathBuf]) -> Result<Vec<AgileReference<IStorageItem>>> {
+    let item = |f: &PathBuf| StorageFile::GetFileFromPathAsync(&HSTRING::from(f.as_os_str()))?.join()?.cast();
+    files.iter().map(|f| AgileReference::new(&item(f)?)).collect()
+}
+
+/// Opens the share window. The entry in the menu of Windows cannot be used for this: it
+/// takes its window from Explorer and answers "Invalid window handle" everywhere else.
+pub fn share(window: isize, title: String, files: Vec<AgileReference<IStorageItem>>) -> Result<()> {
+    let window = HWND(window as *mut _);
+    let windows = windows::core::factory::<DataTransferManager, IDataTransferManagerInterop>()?;
+    let manager: DataTransferManager = unsafe { windows.GetForWindow(window) }?;
+    if let Some((old, token)) = SHARING.take() {
+        let _ = old.RemoveDataRequested(token);
+    }
+    let answer = TypedEventHandler::new(move |_, asked: windows::core::Ref<DataRequestedEventArgs>| {
+        let data = asked.ok()?.Request()?.Data()?;
+        data.Properties()?.SetTitle(&HSTRING::from(&title))?;
+        let files: Result<Vec<Option<IStorageItem>>> = files.iter().map(|f| f.resolve().map(Some)).collect();
+        data.SetStorageItems(&IIterable::from(files?), true)
+    });
+    let token = manager.DataRequested(&answer)?;
+    SHARING.set(Some((manager, token)));
+    unsafe { windows.ShowShareUIForWindow(window) }
 }
 
 /// Must run on a thread that stays alive, because the window belongs to it.
