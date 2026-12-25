@@ -1475,7 +1475,8 @@ impl State {
         let keys = system::load_devices().into_iter().filter(|d| d.looks).map(|d| d.key).collect();
         let names = self.names.clone();
         let find = move |query: &str, inside: Option<&Path>| find_for_phone(&names, query, inside);
-        phone.let_look(keys, Desk { places: Box::new(places_for_phone), find: Box::new(find) });
+        let desk = Desk { places: Box::new(places_for_phone), find: Box::new(find), recent: Box::new(recent_for_phone), pins: Box::new(system::load_pins) };
+        phone.let_look(keys, desk);
     }
 
     /// `index` as in `show_devices`.
@@ -1551,11 +1552,18 @@ impl State {
 /// The own folders first, then every drive in the laptop. Network drives may be offline and
 /// would keep the phone waiting.
 fn places_for_phone() -> Vec<Root> {
-    let own = system::places().into_iter().filter(|p| ["Documents", "Downloads", "Desktop"].contains(&p.0));
+    let own = system::places().into_iter().filter(|p| ["Desktop", "Documents", "Downloads", "Pictures"].contains(&p.0));
     let own = own.map(|(name, _, path)| Root { key: name.into(), name: name.into(), path });
     let drives = system::drives().into_iter().filter(|d| !d.remote);
     let key = |path: &Path| path.to_string_lossy().trim_end_matches('\\').to_owned();
     own.chain(drives.map(|d| Root { key: key(&d.path), name: d.name, path: d.path })).collect()
+}
+
+/// As in "Terbaru". A file on a network drive that is offline would keep the phone waiting, so then it goes without.
+fn recent_for_phone() -> Vec<PathBuf> {
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::spawn(move || tell.send(shell::recent()));
+    told.recv_timeout(Duration::from_secs(2)).unwrap_or_default()
 }
 
 /// As in the search field of the window: from memory, and only a flash drive is really read.
