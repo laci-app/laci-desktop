@@ -137,4 +137,4 @@ Menemukan celah? Jangan buat issue publik. Laporkan lewat [formulir privat](http
 
 Slint dipakai dengan lisensi GPL-3.0. Lisensi semua pustaka lain ada di `LISENSI-PUSTAKA.txt` pada setiap rilis.
 
-<a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png" width="140" alt="Made with Slint"></a>
+<a href="https://slint.dev"><img src="https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-light.svg" width="140" alt="Made with Slint"></a>
