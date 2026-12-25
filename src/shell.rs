@@ -121,7 +121,7 @@ pub fn make_shortcut(target: &Path, link: &Path) -> Result<()> {
 }
 
 /// Where a shortcut points to. Nothing is searched or repaired, so this is quick.
-fn shortcut_target(link: &Path) -> Result<PathBuf> {
+pub fn shortcut_target(link: &Path) -> Result<PathBuf> {
     unsafe {
         let shortcut: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
         shortcut.cast::<IPersistFile>()?.Load(&HSTRING::from(link.as_os_str()), STGM_READ)?;
