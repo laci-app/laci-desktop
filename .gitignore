@@ -1,0 +1,25 @@
+# Hasil build
+/target/
+*.exe
+*.pdb
+
+# Setelan cargo milik satu komputer
+/.cargo/
+
+# Python
+__pycache__/
+
+# Rahasia: jangan pernah masuk repo
+*.pem
+*.der
+*.p12
+*.pfx
+*.key
+.env
+.env.*
+
+# Editor dan Windows
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
