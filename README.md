@@ -13,9 +13,13 @@ Cari, rapikan, ubah PDF dan gambar, lalu kirim ke HP atau laptop lain. Tanpa aku
 
 ## Memasang
 
-1. Unduh `laci.exe` dari [halaman rilis](https://github.com/laci-app/laci-desktop/releases/latest). Satu file, tanpa installer.
-2. Buka. `laci.exe` belum ditandatangani, jadi Windows SmartScreen bisa memperingatkan. Kalau ragu, cocokkan SHA-256-nya dengan yang tertulis di halaman rilis, atau bangun sendiri dari kode ini.
+1. Unduh `laci-setup.exe` dari [halaman rilis](https://github.com/laci-app/laci-desktop/releases/latest).
+2. Buka, lalu tekan **Pasang**. Laci muncul di menu Start dan pencarian Windows, hanya untuk akunmu, tanpa izin administrator. Filenya belum ditandatangani, jadi Windows SmartScreen bisa memperingatkan. Kalau ragu, cocokkan SHA-256-nya dengan yang tertulis di halaman rilis, atau bangun sendiri dari kode ini.
 3. Untuk kirim ke HP atau laptop lain, Windows Firewall bertanya sekali. Izinkan untuk jaringan pribadi.
+
+Memperbarui: buka `laci-setup.exe` yang baru, Laci boleh sedang terbuka. Mencopot: **Settings > Apps > Laci**. File dan setelanmu tetap ada.
+
+Tidak mau memasang? `laci.exe` dari halaman yang sama langsung jalan dari mana saja, juga dari flashdisk.
 
 Dibuat untuk Windows 11. Windows 10 belum diuji.
 
@@ -110,7 +114,9 @@ Dibuat untuk Windows 11. Windows 10 belum diuji.
 - 7z dan RAR berkata sandi, mengubah tulisan yang sudah ada di dalam PDF. PDF hasil pindai tidak punya teks, jadi tidak ikut pencarian isi.
 - Saat PDF digabung, daftar isi (bookmark) dan kolom isian formulir hanya ikut dari file pertama.
 - Teks yang ditulis di PDF hanya huruf Latin. Halaman dari PDF terkunci yang ditambahkan ke PDF lain ikut tersimpan tanpa kunci.
-- `laci.exe` belum ditandatangani, jadi SmartScreen bisa memperingatkan di laptop lain.
+- `laci.exe` dan `laci-setup.exe` belum ditandatangani, jadi SmartScreen bisa memperingatkan di laptop lain.
+- Sesudah dicopot, satu salinan program (sekitar 28 MB) tertinggal di folder Temp sampai Windows membersihkannya, karena program yang sedang jalan tidak bisa menghapus dirinya sendiri.
+- Belum ada pembaruan otomatis.
 
 ## Membangun sendiri
 
@@ -124,6 +130,8 @@ Perlu [Rust](https://rustup.rs) 1.97 atau lebih baru dan Build Tools for Visual 
     python lisensi.py                            # daftar lisensi pustaka
 
 `laci.exe <folder>` langsung membuka folder itu.
+
+`laci-setup.exe` adalah salinan `laci.exe`: nama yang memuat "setup" membuka jendela pemasangan. Untuk banyak laptop, tanpa jendela: `laci-setup.exe --diam` (tambah `--desktop` untuk ikon di Desktop), dan `laci.exe --copot --diam`.
 
 Laptop dan HP harus memakai versi sambungan yang sama. Kalau percakapan di antara keduanya berubah, naikkan `VERSION` di `src/laptop.rs` **dan** di `Laptop.java` milik laci-mobile.
 
