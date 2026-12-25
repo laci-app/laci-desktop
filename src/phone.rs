@@ -269,7 +269,7 @@ fn meet(request: &mut Request, share: &Share) -> Outcome<String> {
     }
     if round < DIGITS {
         if !is_print(&next) {
-            return Err("Permintaan ini tidak dikenal. Perbarui Laci di kedua sisi.".into());
+            return Err("Permintaan ini tidak dikenal. Update Laci di kedua sisi.".into());
         }
         let id = if id.is_empty() { random_key()? } else { id };
         let nonce = nonce()?;
@@ -401,7 +401,7 @@ fn take(request: &mut Request, rest: &str, share: &Share) -> Outcome<String> {
             if pages.is_empty() {
                 return Err("Belum ada halaman".into());
             }
-            let target = free_path(&share.inbox, "Pindaian", "pdf");
+            let target = free_path(&share.inbox, "Scan", "pdf");
             let made = pdf::pictures_into(&pages, &target, &Progress::default());
             discard(pages);
             let path = made?;
@@ -649,9 +649,9 @@ mod tests {
         ask(&phone.url, "POST", &format!("{base}pindai-baru"), b"");
         assert_eq!(body(scan("0,0,1,0,1,1,0,1")), "1");
         assert_eq!(body(scan("0,0,1,0,1,1,0,1")), "2");
-        assert_eq!(body(ask(&phone.url, "POST", &format!("{base}jadi-pdf"), b"")), "Pindaian.pdf");
-        assert_eq!(pdf::page_count(&root.join("masuk/Pindaian.pdf")).unwrap(), 2);
-        fs::remove_file(root.join("masuk/Pindaian.pdf")).unwrap();
+        assert_eq!(body(ask(&phone.url, "POST", &format!("{base}jadi-pdf"), b"")), "Scan.pdf");
+        assert_eq!(pdf::page_count(&root.join("masuk/Scan.pdf")).unwrap(), 2);
+        fs::remove_file(root.join("masuk/Scan.pdf")).unwrap();
 
         let send = |name: &str| ask(&phone.url, "POST", &format!("{base}kirim?nama={name}"), b"dari hp");
         assert!(send("foto%20%C3%A9.jpg").starts_with("HTTP/1.1 200"));
