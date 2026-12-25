@@ -1,0 +1,50 @@
+import { Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { SwitchRow, TextButton } from "parts.slint";
+
+// Installing and removing. The words come from install.rs.
+export component SetupWindow inherits Window {
+    in property <string> heading;
+    in property <string> text;
+    in property <string> ok;
+    in property <string> cancel: "Batal";
+    in property <bool> choice;
+    in property <bool> busy;
+    in-out property <bool> done;
+    in-out property <bool> desktop;
+    callback accepted();
+    callback cancelled();
+    public function use-dark(dark: bool) { Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
+
+    title: "Laci";
+    icon: @image-url("icons/app.png");
+    width: 440px;
+    height: 300px;
+    background: Theme.canvas;
+    default-font-family: "Segoe UI Variable Text";
+    default-font-size: Theme.body;
+
+    VerticalLayout {
+        padding: 28px;
+        padding-top: 12px;
+        spacing: 12px;
+        HorizontalLayout {
+            alignment: start;
+            Image { source: @image-url("icons/app.png"); width: 56px; height: 56px; }
+        }
+        Text { text: heading; color: Theme.fg; font-size: 22px; font-weight: 600; }
+        Text { text: root.text; color: Theme.fg-muted; wrap: word-wrap; }
+        if choice : SwitchRow {
+            text: "Taruh ikon di Desktop";
+            on: desktop;
+            flipped => { desktop = !desktop; }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            TextButton { text: cancel; enabled: !busy; clicked => { cancelled(); } }
+            if ok != "" : TextButton { text: busy ? "Sebentar…" : ok; primary: true; enabled: !busy; clicked => { accepted(); } }
+        }
+    }
+}
