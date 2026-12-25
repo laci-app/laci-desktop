@@ -1600,7 +1600,11 @@ fn each(files: &[PathBuf], progress: &Progress, text: &str, one: impl Fn(&Path, 
 }
 
 pub fn window_handle(ui: &AppWindow) -> isize {
-    match ui.window().window_handle().window_handle().map(|h| h.as_raw()) {
+    handle_of(ui.window())
+}
+
+pub fn handle_of(window: &slint::Window) -> isize {
+    match window.window_handle().window_handle().map(|h| h.as_raw()) {
         Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get(),
         _ => 0,
     }
