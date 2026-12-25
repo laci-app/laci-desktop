@@ -58,7 +58,7 @@ pub fn places() -> Vec<(&'static str, &'static str, PathBuf)> {
     places
 }
 
-fn known_folder(id: &GUID) -> Option<PathBuf> {
+pub fn known_folder(id: &GUID) -> Option<PathBuf> {
     unsafe {
         let text = SHGetKnownFolderPath(id, KNOWN_FOLDER_FLAG(0), None).ok()?;
         let path = text.to_string().ok().map(PathBuf::from);
