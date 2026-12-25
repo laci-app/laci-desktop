@@ -2,9 +2,12 @@
 //! it only makes a list or a plan, and the user decides.
 
 use std::fs::{self, File, Metadata};
-use std::io::{self, Read};
+use std::hash::{DefaultHasher, Hasher};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
 
 use crate::entry::{Entry, Group, is_hidden, natural_cmp};
 use crate::index::is_skipped;
@@ -98,20 +101,29 @@ pub fn twins(root: &Path, progress: &Progress) -> Outcome<Vec<Vec<Entry>>> {
         }
     })?;
     all.sort_by_key(|e| std::cmp::Reverse(e.size));
-    let same_size: Vec<&[Entry]> = all.chunk_by(|a, b| a.size == b.size).filter(|g| g.len() > 1).collect();
-    let total = same_size.iter().map(|g| g.len() as u64).sum();
+    // Files of the same size are common, and almost all of them differ. A look at three
+    // places tells them apart, so each is opened once and not once per other file.
+    let suspects: Vec<Entry> = all.chunk_by(|a, b| a.size == b.size).filter(|g| g.len() > 1).flatten().cloned().collect();
+    let marks = fingerprints(&suspects, progress)?;
+    let mut alike: Vec<(u64, u64, Entry)> = suspects.into_iter().zip(marks).filter_map(|(e, mark)| Some((e.size, mark?, e))).collect();
+    alike.sort_by_key(|&(size, mark, _)| std::cmp::Reverse((size, mark)));
+    let alike: Vec<_> = alike.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)).filter(|g| g.len() > 1).collect();
+    let total: u64 = alike.iter().flat_map(|g| &g[1..]).map(|f| f.0).sum();
     let mut done = 0;
     let mut result = Vec::new();
-    for candidates in same_size {
+    for candidates in alike {
         let mut groups: Vec<Vec<Entry>> = Vec::new();
-        for candidate in candidates {
-            done += 1;
-            progress.at(done, total)?;
+        for (n, (size, _, candidate)) in candidates.iter().enumerate() {
+            let before = done;
+            let mut read = |bytes| progress.at(LOOKING * total + (100 - LOOKING) * (before + bytes), 100 * total);
             // An unreadable file is no twin of anything.
-            let place = groups.iter_mut().find(|g| same(&g[0].path, &candidate.path, progress).unwrap_or(false));
+            let place = groups.iter_mut().find(|g| same(&g[0].path, &candidate.path, &mut read).unwrap_or(false));
             match place {
                 Some(group) => group.push(candidate.clone()),
                 None => groups.push(vec![candidate.clone()]),
+            }
+            if n > 0 {
+                done += size;
             }
         }
         for mut group in groups.into_iter().filter(|g| g.len() > 1) {
@@ -124,25 +136,60 @@ pub fn twins(root: &Path, progress: &Progress) -> Outcome<Vec<Vec<Entry>>> {
     Ok(result)
 }
 
+/// So many percent of the progress are for the first look at every file.
+const LOOKING: u64 = 30;
+
+/// A number for the beginning, middle and end of each file. `None` when it cannot be read.
+fn fingerprints(files: &[Entry], progress: &Progress) -> Outcome<Vec<Option<u64>>> {
+    const THREADS: usize = 4;
+    let done = AtomicU64::new(0);
+    let look = |file: &Entry| {
+        progress.at(done.fetch_add(1, Ordering::Relaxed) * LOOKING, files.len() as u64 * 100).ok()?;
+        fingerprint(&file.path, file.size).ok()
+    };
+    // Every fourth file for each thread, because the big ones are all at the start.
+    let marks: Vec<Vec<_>> = thread::scope(|scope| {
+        let workers: Vec<_> = (0..THREADS).map(|n| scope.spawn(move || files.iter().skip(n).step_by(THREADS).map(look).collect())).collect();
+        workers.into_iter().map(|w| w.join().unwrap()).collect()
+    });
+    progress.at(LOOKING, 100)?;
+    Ok((0..files.len()).map(|i| marks[i % THREADS][i / THREADS]).collect())
+}
+
+fn fingerprint(path: &Path, size: u64) -> io::Result<u64> {
+    const PART: usize = 8 << 10;
+    let mut file = File::open(path)?;
+    let mut hash = DefaultHasher::new();
+    let mut part = [0; PART];
+    // Nothing is smaller than one part, see MIN_TWIN.
+    for at in [0, size / 2, size - PART as u64] {
+        file.seek(SeekFrom::Start(at.min(size - PART as u64)))?;
+        file.read_exact(&mut part)?;
+        hash.write(&part);
+    }
+    Ok(hash.finish())
+}
+
 /// Compares every byte. A checksum could, in theory, call two different files equal.
-fn same(a: &Path, b: &Path, progress: &Progress) -> io::Result<bool> {
+/// `read` hears how many bytes are done, and stops this with an error.
+fn same(a: &Path, b: &Path, read: &mut dyn FnMut(u64) -> Outcome<()>) -> io::Result<bool> {
+    const PART: usize = 1 << 20;
     let (mut a, mut b) = (File::open(a)?, File::open(b)?);
-    let (mut x, mut y) = (vec![0; 64 << 10], vec![0; 64 << 10]);
+    let (mut x, mut y) = (Vec::with_capacity(PART), Vec::with_capacity(PART));
+    let mut done = 0;
     loop {
-        let count = a.read(&mut x)?;
-        if count == 0 {
-            return Ok(b.read(&mut y[..1])? == 0);
-        }
-        match b.read_exact(&mut y[..count]) {
-            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(false),
-            other => other?,
-        }
-        if x[..count] != y[..count] {
+        x.clear();
+        y.clear();
+        a.by_ref().take(PART as u64).read_to_end(&mut x)?;
+        b.by_ref().take(PART as u64).read_to_end(&mut y)?;
+        if x != y {
             return Ok(false);
         }
-        if progress.is_stopped() {
-            return Err(io::ErrorKind::Interrupted.into());
+        if x.is_empty() {
+            return Ok(true);
         }
+        done += x.len() as u64;
+        read(done).map_err(|_| io::ErrorKind::Interrupted)?;
     }
 }
 
@@ -179,6 +226,34 @@ pub fn tidy_plan(folder: &Path) -> io::Result<Vec<(PathBuf, PathBuf)>> {
 mod tests {
     use super::*;
 
+    /// How long it takes, without names: LACI_FOLDER=... cargo test -- --ignored --nocapture twins_speed
+    /// Without a folder it makes one with many files of the same size and three big pairs.
+    #[test]
+    #[ignore]
+    fn twins_speed() {
+        let own = std::env::var_os("LACI_FOLDER").is_none();
+        let root = std::env::var_os("LACI_FOLDER").map_or_else(|| std::env::temp_dir().join("laci-kembar-tes"), PathBuf::from);
+        if own && !root.exists() {
+            fs::create_dir_all(&root).unwrap();
+            for n in 0..2000u32 {
+                let mut content = vec![7u8; 20_000 + (n as usize % 10) * 1000];
+                content[..4].copy_from_slice(&n.to_le_bytes());
+                fs::write(root.join(format!("{n}.bin")), content).unwrap();
+            }
+            for n in 0..3u8 {
+                let content: Vec<u8> = (0..150_000_000u32).map(|i| (i.wrapping_mul(31) >> 7) as u8 ^ n).collect();
+                fs::write(root.join(format!("besar {n}.bin")), &content).unwrap();
+                fs::write(root.join(format!("besar {n} salinan.bin")), &content).unwrap();
+            }
+        }
+        let start = std::time::Instant::now();
+        let (mut count, mut size) = (0, 0);
+        files_below(&root, &Progress::default(), |_, meta| (count, size) = (count + 1, size + meta.len())).unwrap();
+        println!("{count} file, {} MB, didaftar dalam {:?}", size >> 20, start.elapsed());
+        let start = std::time::Instant::now();
+        println!("{} kelompok kembar dalam {:?}", twins(&root, &Progress::default()).unwrap().len(), start.elapsed());
+    }
+
     #[test]
     fn finds_twins_big_files_and_plans() {
         let root = std::env::temp_dir().join(format!("laci-beres-{}", std::process::id()));
@@ -190,6 +265,8 @@ mod tests {
         fs::write(root.join("dalam/salinan.pdf"), &content).unwrap();
         content[299_999] = 6; // same size, last byte differs
         fs::write(root.join("mirip.pdf"), &content).unwrap();
+        (content[299_999], content[100_000]) = (5, 6); // where the first look does not see it
+        fs::write(root.join("mirip sekali.pdf"), &content).unwrap();
         fs::write(root.join("a.JPG"), "1").unwrap();
         fs::write(root.join("Gambar/a.JPG"), "2").unwrap();
         fs::write(root.join("jalan.crdownload"), "3").unwrap();
@@ -200,12 +277,12 @@ mod tests {
         assert_eq!(names.len(), 1);
         assert!(names[0].contains(&"asli.pdf") && names[0].contains(&"salinan.pdf"));
         assert_eq!(biggest(&root, 2, &progress).unwrap().len(), 2);
-        assert_eq!(weigh(&root, &progress).unwrap(), (6, 900_003));
+        assert_eq!(weigh(&root, &progress).unwrap(), (7, 1_200_003));
 
         let mut plan = tidy_plan(&root).unwrap();
         plan.sort();
         let to: Vec<_> = plan.iter().map(|(_, to)| to.strip_prefix(&root).unwrap().to_owned()).collect();
-        assert_eq!(to, [Path::new("Gambar/a (2).JPG"), Path::new("Dokumen/asli.pdf"), Path::new("Dokumen/mirip.pdf")]);
+        assert_eq!(to, [Path::new("Gambar/a (2).JPG"), Path::new("Dokumen/asli.pdf"), Path::new("Dokumen/mirip sekali.pdf"), Path::new("Dokumen/mirip.pdf")]);
 
         progress.stop();
         assert!(twins(&root, &progress).is_err());
