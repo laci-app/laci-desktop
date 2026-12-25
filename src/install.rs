@@ -190,14 +190,14 @@ pub fn run() -> Option<i32> {
 fn window(install_it: bool, work: impl Fn(bool) -> io::Result<()> + Clone + Send + 'static) -> Result<(), slint::PlatformError> {
     let ui = SetupWindow::new()?;
     if install_it {
-        ui.set_heading("Pasang Laci".into());
+        ui.set_heading("Install Laci".into());
         ui.set_text("Laci akan muncul di menu Start dan pencarian Windows. Hanya untuk akunmu, tanpa izin administrator.".into());
-        ui.set_ok("Pasang".into());
+        ui.set_ok("Install".into());
         ui.set_choice(true);
     } else {
-        ui.set_heading("Copot Laci?".into());
-        ui.set_text("Semua filemu tetap di tempatnya. Setelan Laci juga disimpan, kalau nanti kamu memasangnya lagi.".into());
-        ui.set_ok("Copot".into());
+        ui.set_heading("Uninstall Laci?".into());
+        ui.set_text("Semua filemu tetap di tempatnya. Setelan Laci juga disimpan, kalau nanti kamu install lagi.".into());
+        ui.set_ok("Uninstall".into());
     }
     ui.on_cancelled(|| drop(slint::quit_event_loop()));
     let weak = ui.as_weak();
@@ -221,7 +221,7 @@ fn window(install_it: bool, work: impl Fn(bool) -> io::Result<()> + Clone + Send
                 match result {
                     Ok(()) => finished(&ui, install_it),
                     Err(error) => {
-                        ui.set_heading(if install_it { "Belum terpasang" } else { "Belum tercopot" }.into());
+                        ui.set_heading(if install_it { "Install belum berhasil" } else { "Uninstall belum berhasil" }.into());
                         ui.set_text(explain(&error).into());
                         ui.set_ok("Coba lagi".into());
                         ui.set_choice(false);
@@ -241,11 +241,11 @@ fn finished(ui: &SetupWindow, install_it: bool) {
     ui.set_done(true);
     ui.set_cancel("Tutup".into());
     if install_it {
-        ui.set_heading("Laci sudah terpasang".into());
-        ui.set_text("Mulai sekarang cukup tekan tombol Windows, ketik \"laci\", lalu Enter. File pemasangnya boleh dihapus.".into());
+        ui.set_heading("Laci sudah di-install".into());
+        ui.set_text("Mulai sekarang cukup tekan tombol Windows, ketik \"laci\", lalu Enter. File installer-nya boleh dihapus.".into());
         ui.set_ok("Buka Laci".into());
     } else {
-        ui.set_heading("Laci sudah dicopot".into());
+        ui.set_heading("Laci sudah di-uninstall".into());
         ui.set_text("Filemu tidak ada yang berubah.".into());
         ui.set_ok("".into());
     }
