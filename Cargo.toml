@@ -2,7 +2,7 @@
 name = "laci"
 version = "0.1.2"
 edition = "2024"
-description = "Pengelola file Windows yang cepat"
+description = "File manager Windows yang cepat"
 license = "GPL-3.0-only"
 repository = "https://github.com/laci-app/laci-desktop"
 publish = false
@@ -15,6 +15,7 @@ lopdf = { version = "0.48", default-features = false }
 notify = "9"
 raw-window-handle = "0.6"
 qrcode = { version = "0.15", default-features = false }
+windows-collections = "0.3"
 windows-core = "0.62"
 windows-future = "0.3"
 zip = { version = "9", default-features = false, features = ["aes-crypto", "deflate"] }
@@ -25,6 +26,7 @@ ring = "0.17"
 [dependencies.windows]
 version = "0.62"
 features = [
+    "ApplicationModel_DataTransfer",
     "Data_Pdf",
     "Foundation",
     "Graphics_Imaging",
