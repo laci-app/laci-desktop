@@ -1,0 +1,1238 @@
+import { ListView, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Badge, CheckBox, Field, FolderPicture, Icon, IconButton, PaperPicture, Segments, SwitchRow, TextButton, Tip } from "parts.slint";
+import { Pdf, PdfAsk, PdfEditor } from "pdf.slint";
+export { Pdf }
+
+export struct Row {
+    name: string,
+    // Where a search result lives. Empty while browsing a folder.
+    place: string,
+    modified: string,
+    // The size, or what is in a folder.
+    size: string,
+    is-dir: bool,
+    // A folder with something in it.
+    full: bool,
+    // The line icon of the type, and the word on its sheet of paper.
+    icon: string,
+    paper: string,
+    picture: image,
+    selected: bool,
+    // Waits to be moved.
+    faded: bool,
+    // "Gambar JPG"
+    kind: string,
+    // Cells after the last file of a grid line.
+    blank: bool,
+}
+
+export struct Place {
+    name: string,
+    icon: string,
+    path: string,
+    // The free space of a drive, or how many items a folder has.
+    note: string,
+    pinned: bool,
+    // How deep it is in the tree, whether it can be opened there, and is.
+    depth: int,
+    branch: bool,
+    open: bool,
+}
+
+export struct Switch {
+    text: string,
+    on: bool,
+}
+
+// One line of the details.
+export struct Fact {
+    label: string,
+    value: string,
+}
+
+// One line of the list.
+export struct Line {
+    // 0 a title, 1 the names of the columns, 2 tiles, 3 a file
+    kind: int,
+    title: string,
+    // The first file in it.
+    first: int,
+    height: length,
+    // The last file of its table.
+    last: bool,
+    cells: [Row],
+    file: Row,
+}
+
+export struct Crumb {
+    name: string,
+    path: string,
+}
+
+export struct MenuEntry {
+    text: string,
+    // The shortcut, shown at the right.
+    keys: string,
+    // A line above this entry.
+    line: bool,
+    danger: bool,
+    checked: bool,
+    // Opens another menu.
+    more: bool,
+}
+
+export struct Tab {
+    name: string,
+    active: bool,
+}
+
+// "" is closed. "ask" has up to two fields, "confirm" has none.
+export struct Dialog {
+    kind: string,
+    title: string,
+    text: string,
+    label: string,
+    label2: string,
+    ok: string,
+}
+
+export global App {
+    // Not enough room for everything: what is hidden stays in the menus.
+    in-out property <bool> narrow;
+
+    // What the filter lets through, "" for everything.
+    in property <string> filter;
+    callback filter-menu(length, length);
+    callback sort-menu(length, length);
+    // 0 cards and a table, 1 grid, 2 table
+    in property <int> view;
+    callback pick-view(bool);
+    callback zoom(bool);
+    in property <bool> checks;
+    in property <bool> kinds;
+    // Of the columns. The name gets what is left.
+    in-out property <length> kind-width: 110px;
+    in-out property <length> date-width: 130px;
+    in-out property <length> size-width: 80px;
+    callback columns-changed();
+    in property <[Switch]> switches;
+    // Phones and laptops that get in without a code, on when they may look into this laptop.
+    in property <[Switch]> devices;
+    callback show-devices();
+    callback flip-device(int);
+    callback forget-devices();
+    callback flip(int);
+
+    // The address of the open folder can be typed.
+    in-out property <bool> typing;
+    callback address(string);
+    callback toggle-tree(string);
+
+    in-out property <bool> pane;
+    in property <string> detail-title;
+    in property <image> detail-picture;
+    in property <bool> detail-folder;
+    in property <string> detail-paper;
+    // The beginning of a text file.
+    in property <string> detail-text;
+    in property <[Fact]> detail-lines;
+    in property <[MenuEntry]> detail-tools;
+    callback pick-tool(int);
+
+    // Results instead of a folder.
+    in property <bool> listing;
+    callback search-entered(string);
+    // path, pinned, position in the window
+    callback side-context(string, bool, length, length);
+    in property <[Tab]> tabs;
+    callback pick-tab(int);
+    callback close-tab(int);
+    callback new-tab();
+
+    in-out property <[MenuEntry]> menu;
+    in-out property <bool> menu-open;
+    // This menu is a choice, so it has room for check marks.
+    in-out property <bool> menu-checks;
+    in-out property <int> menu-cursor: -1;
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+    // Where the menu opens when a key asks for it.
+    in-out property <length> menu-home-x;
+    in-out property <length> menu-home-y;
+    // index or -1 for the empty space, position in the window
+    callback context(int, length, length);
+    callback tools-menu(length, length);
+    callback menu-pick(int);
+
+    // How many files are selected, and what to say about them.
+    in property <int> selected;
+    in property <string> selection-text;
+    in property <bool> can-paste;
+    callback do-copy();
+    callback do-cut();
+    callback do-paste();
+    callback do-rename();
+    callback do-delete();
+    callback do-new-folder();
+    callback do-phone();
+    callback open-in-tab(int);
+
+    in-out property <Dialog> dialog;
+    in-out property <string> field;
+    in-out property <string> field2;
+    // How much of the field is selected when the dialog opens, -1 for all.
+    in property <int> field-start;
+    in property <string> dialog-note;
+    in property <string> dialog-error;
+    in property <image> dialog-image;
+    in property <string> dialog-code;
+    in property <string> dialog-address;
+    callback dialog-edited();
+    callback dialog-ok();
+    callback dialog-cancel();
+
+    // The bar at the bottom.
+    in property <string> notice;
+    in property <bool> notice-undo;
+    // -1 while no job runs.
+    in property <int> job-percent: -1;
+    callback notice-action();
+    callback notice-close();
+
+    // 0 follows Windows, 1 light, 2 dark
+    in property <int> theme;
+    callback set-theme(int);
+    callback show-about();
+
+    in property <[Line]> lines;
+    // The file under the mouse, or -1.
+    in-out property <int> hovered: -1;
+    in-out property <string> hovered-place;
+    in property <[Place]> places;
+    in property <[Place]> pins;
+    in property <[Place]> drives;
+    in property <[Crumb]> crumbs;
+    in property <string> here;
+    in property <string> title;
+    in property <string> summary;
+    // Shown in place of the list when there is nothing to list.
+    in property <string> message;
+    in property <bool> can-back;
+    in property <bool> can-forward;
+    in property <bool> can-up;
+    in property <int> sort-column;
+    in property <bool> sort-down;
+    in property <int> cursor: -1;
+    in-out property <string> query;
+
+    callback go(string);
+    callback back();
+    callback forward();
+    callback up();
+    callback search(string);
+    callback sort(int);
+    callback open(int);
+    // index, ctrl, shift
+    callback select(int, bool, bool);
+    callback released(int, bool, bool);
+    callback drag-out(int);
+    callback set-width(length);
+    // Two corners of a frame, in the list
+    callback frame(length, length, length, length);
+    callback key(string, bool, bool) -> bool;
+}
+
+component SideItem inherits Rectangle {
+    in property <Place> place;
+    // The line for the folders that do not fit leads to a folder that is above it already.
+    property <bool> current: App.here == place.path && App.query == "" && place.icon != "more";
+    height: 34px;
+    for level in place.depth : Rectangle { x: 18px + level * 18px; width: 1px; height: 100%; background: Theme.line; }
+    Rectangle {
+        x: place.depth * 18px;
+        width: parent.width - self.x;
+        border-radius: 8px;
+        background: current ? Theme.active : touch.has-hover || arrow.has-hover ? Theme.hover : transparent;
+        accessible-role: button;
+        accessible-label: place.note == "" ? place.name : place.name + ", " + place.note;
+        accessible-action-default => { App.go(place.path); }
+        HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 6px;
+            spacing: 10px;
+            VerticalLayout { alignment: center; Icon { name: place.icon; colorize: current ? Theme.fg : Theme.fg-muted; } }
+            Text {
+                text: place.name;
+                color: place.icon == "more" ? Theme.fg-muted : Theme.fg;
+                font-size: Theme.body;
+                font-weight: current ? 500 : 400;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+                min-width: 0px;
+            }
+            if place.note != "" && !App.narrow && !arrow-shown : VerticalLayout { alignment: center; Badge { text: place.note; } }
+        }
+        property <bool> arrow-shown: place.branch && (touch.has-hover || arrow.has-hover);
+        touch := TouchArea {
+            clicked => { App.go(place.path); }
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.move { App.hovered-place = place.path; }
+                if event.button == PointerEventButton.right && event.kind == PointerEventKind.up && !place.path.starts-with("laci:") && place.path != "shell:Recent" {
+                    App.side-context(place.path, place.pinned, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+        }
+        // Opens and closes the folder in the tree without going there.
+        arrow := TouchArea {
+            x: parent.width - 30px;
+            width: 30px;
+            enabled: place.branch;
+            clicked => { App.toggle-tree(place.path); }
+            if arrow-shown : Icon { width: 16px; height: 16px; name: place.open ? "down" : "forward"; colorize: Theme.fg-muted; }
+        }
+    }
+}
+
+component SideTitle inherits HorizontalLayout {
+    in property <string> text;
+    height: 34px;
+    padding-left: 10px;
+    padding-bottom: 6px;
+    Text { text: root.text; color: Theme.fg-muted; font-size: Theme.small; font-weight: 600; vertical-alignment: bottom; }
+}
+
+// The pane at the right: a picture, the facts, and what can be done with it.
+component DetailPane inherits Rectangle {
+    Rectangle { x: 0; width: 1px; background: Theme.line; }
+    Flickable {
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+            alignment: start;
+            if App.detail-folder : FolderPicture { height: 120px; full: true; }
+            if App.detail-paper != "" && App.detail-picture.width == 0 && App.detail-text == "" : PaperPicture { height: 130px; kind: App.detail-paper; }
+            if App.detail-picture.width > 0 : Rectangle {
+                height: 176px;
+                border-radius: 8px;
+                clip: true;
+                Image {
+                    width: min(parent.width, self.source.width * 1px);
+                    height: min(parent.height, self.source.height * 1px);
+                    source: App.detail-picture;
+                    image-fit: contain;
+                }
+            }
+            if App.detail-text != "" : Rectangle {
+                height: min(220px, words.preferred-height + 20px);
+                border-radius: 8px;
+                background: Theme.canvas;
+                clip: true;
+                words := Text { x: 10px; y: 10px; width: parent.width - 20px; text: App.detail-text; color: Theme.fg-muted; font-size: Theme.small; wrap: word-wrap; }
+            }
+            Text { text: App.detail-title; color: Theme.fg; font-size: 16px; font-weight: 600; wrap: word-wrap; }
+            if App.detail-lines.length > 0 : VerticalLayout {
+                spacing: 8px;
+                for fact in App.detail-lines : HorizontalLayout {
+                    spacing: 12px;
+                    Text { width: 64px; text: fact.label; color: Theme.fg-muted; font-size: Theme.caption; }
+                    Text { text: fact.value; color: Theme.fg; font-size: Theme.caption; wrap: word-wrap; horizontal-stretch: 1; min-width: 0px; }
+                }
+            }
+            if App.detail-tools.length > 0 : VerticalLayout {
+                spacing: 2px;
+                Rectangle { height: 1px; background: Theme.line; }
+                Rectangle { height: 4px; }
+                for tool[i] in App.detail-tools : Rectangle {
+                    height: 34px;
+                    border-radius: 8px;
+                    background: tool-touch.has-hover ? Theme.hover : transparent;
+                    accessible-role: button;
+                    accessible-label: tool.text;
+                    accessible-action-default => { App.pick-tool(i); }
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        spacing: 10px;
+                        Text { text: tool.text; color: Theme.fg; font-size: Theme.body; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 0px; }
+                    }
+                    tool-touch := TouchArea { clicked => { App.pick-tool(i); } }
+                }
+            }
+        }
+    }
+}
+
+// Clicks, double clicks and dragging, the same for a list row and a grid tile.
+component FileTouch inherits TouchArea {
+    in property <int> index;
+    property <bool> dragging;
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.move { App.hovered = index; }
+        if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+            dragging = false;
+            App.select(index, event.modifiers.control, event.modifiers.shift);
+        }
+        if event.button == PointerEventButton.left && event.kind == PointerEventKind.up && !dragging {
+            App.released(index, event.modifiers.control, event.modifiers.shift);
+        }
+        if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+            App.context(index, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+        }
+        if event.button == PointerEventButton.middle && event.kind == PointerEventKind.up {
+            App.open-in-tab(index);
+        }
+    }
+    moved => {
+        if self.pressed && !dragging
+            && (abs(self.mouse-x - self.pressed-x) > 6px || abs(self.mouse-y - self.pressed-y) > 6px) {
+            dragging = true;
+            App.drag-out(index);
+        }
+    }
+    double-clicked => { App.open(index); }
+    scroll-event(event) => {
+        if event.modifiers.control {
+            App.zoom(event.delta-y > 0);
+            return accept;
+        }
+        reject
+    }
+}
+
+component Frame inherits Rectangle {
+    // One border around several lines: each draws its part, and the rest is cut off.
+    in property <bool> top;
+    in property <bool> bottom;
+    clip: true;
+    Rectangle {
+        y: top ? 0px : -20px;
+        height: parent.height + (top ? 0px : 20px) + (bottom ? 0px : 20px);
+        border-radius: 12px;
+        border-width: 1px;
+        border-color: Theme.line;
+    }
+}
+
+component ListRow inherits Rectangle {
+    in property <Row> file;
+    in property <int> index;
+    accessible-role: list-item;
+    accessible-label: file.name;
+    accessible-item-selected: file.selected;
+    accessible-item-index: index;
+    Rectangle {
+        x: 6px;
+        y: 1px;
+        width: parent.width - 12px;
+        height: parent.height - 2px;
+        border-radius: 8px;
+        background: file.selected ? Theme.accent-subtle : touch.has-hover ? Theme.hover : transparent;
+        border-width: App.cursor == index ? 1px : 0px;
+        border-color: Theme.accent;
+    }
+    HorizontalLayout {
+        padding-left: App.checks ? 44px : 18px;
+        padding-right: 20px;
+        spacing: 12px;
+        opacity: file.faded ? 0.5 : 1;
+        VerticalLayout {
+            alignment: center;
+            if file.picture.width == 0 : Icon { width: 20px; height: 20px; name: file.icon; colorize: file.selected ? Theme.fg : Theme.fg-muted; }
+            if file.picture.width > 0 : Image { width: 20px; height: 20px; source: file.picture; image-fit: contain; }
+        }
+        if file.place == "" : Text { text: file.name; color: Theme.fg; font-size: Theme.body; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 0px; }
+        if file.place != "" : VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            min-width: 0px;
+            Text { text: file.name; color: Theme.fg; font-size: Theme.body; overflow: elide; }
+            Text { text: file.place; color: Theme.fg-muted; font-size: Theme.small; overflow: elide; }
+        }
+        if App.kinds && !App.narrow : Text { width: App.kind-width; text: file.kind; color: Theme.fg-muted; font-size: Theme.caption; vertical-alignment: center; overflow: elide; }
+        if !App.narrow : Text { width: App.date-width; overflow: elide; text: file.modified; color: Theme.fg-muted; font-size: Theme.caption; vertical-alignment: center; }
+        Text { width: App.size-width; text: file.size; color: Theme.fg-muted; font-size: Theme.caption; vertical-alignment: center; horizontal-alignment: right; }
+    }
+    touch := FileTouch { index: root.index; }
+    if App.checks : CheckBox { x: 16px; checked: file.selected; clicked => { App.select(index, true, false); } }
+}
+
+component Tile inherits Rectangle {
+    in property <Row> file;
+    in property <int> index;
+    border-radius: 14px;
+    background: file.selected ? Theme.accent-subtle : touch.has-hover ? Theme.hover : transparent;
+    border-width: App.cursor == index || file.selected || touch.has-hover ? 1px : 0px;
+    border-color: App.cursor == index ? Theme.accent : Theme.line;
+    accessible-role: list-item;
+    accessible-label: file.size == "" ? file.name : file.name + ", " + file.size;
+    accessible-item-selected: file.selected;
+    accessible-item-index: index;
+    VerticalLayout {
+        padding: 14px;
+        padding-bottom: 12px;
+        opacity: file.faded ? 0.5 : 1;
+        Rectangle {
+            vertical-stretch: 1;
+            if file.is-dir : FolderPicture { width: 100%; height: 100%; full: file.full; }
+            if !file.is-dir && file.picture.width > 0 : Image { width: 100%; height: 100%; source: file.picture; image-fit: contain; }
+            if !file.is-dir && file.picture.width == 0 : PaperPicture { height: parent.height * 0.85; kind: file.paper; }
+        }
+        Rectangle { height: 10px; }
+        Text { text: file.name; color: Theme.fg; font-size: Theme.body; horizontal-alignment: center; overflow: elide; }
+        Text { text: file.size; color: Theme.fg-muted; font-size: Theme.small; horizontal-alignment: center; overflow: elide; }
+    }
+    touch := FileTouch { index: root.index; }
+    if App.checks && (touch.has-hover || box.has-hover || file.selected) : CheckBox { x: 10px; y: 10px; checked: file.selected; }
+    box := TouchArea {
+        x: 0px;
+        y: 0px;
+        width: App.checks ? 34px : 0px;
+        height: 34px;
+        clicked => { App.select(index, true, false); }
+    }
+}
+
+component HeaderCell inherits Rectangle {
+    in property <string> text;
+    in property <int> column;
+    in property <bool> right;
+    callback resized(length);
+    accessible-role: button;
+    accessible-label: "Urutkan menurut " + text;
+    accessible-action-default => { App.sort(column); }
+    HorizontalLayout {
+        alignment: right ? end : start;
+        spacing: 4px;
+        Text { text: root.text; color: touch.has-hover ? Theme.fg : Theme.fg-muted; font-size: Theme.caption; font-weight: 500; vertical-alignment: center; }
+        if App.sort-column == column : VerticalLayout {
+            alignment: center;
+            Icon { width: 14px; height: 14px; name: App.sort-down ? "down" : "up"; colorize: Theme.fg-muted; }
+        }
+    }
+    touch := TouchArea { clicked => { App.sort(column); } }
+    // Its left edge follows the mouse, so the distance is always from where it was grabbed.
+    if column != 0 : grip := TouchArea {
+        x: -11px;
+        width: 10px;
+        mouse-cursor: ew-resize;
+        moved => { root.resized(self.mouse-x - self.pressed-x); }
+        pointer-event(event) => { if event.kind == PointerEventKind.up { App.columns-changed(); } }
+        Rectangle { x: 4px; width: 1px; background: grip.has-hover || grip.pressed ? Theme.line-strong : transparent; }
+    }
+}
+
+component Header inherits HorizontalLayout {
+    padding-left: App.checks ? 44px : 18px;
+    padding-right: 20px;
+    spacing: 12px;
+    HeaderCell { text: "Nama"; column: 0; horizontal-stretch: 1; }
+    if App.kinds && !App.narrow : HeaderCell { text: "Jenis"; column: 3; width: App.kind-width; resized(by) => { App.kind-width = clamp(App.kind-width - by, 60px, 200px); } }
+    if !App.narrow : HeaderCell { text: "Diubah"; column: 1; width: App.date-width; resized(by) => { App.date-width = clamp(App.date-width - by, 60px, 200px); } }
+    HeaderCell { text: "Ukuran"; column: 2; width: App.size-width; right: true; resized(by) => { App.size-width = clamp(App.size-width - by, 60px, 200px); } }
+}
+
+component LineItem inherits Rectangle {
+    in property <Line> line;
+    // Every table has its own border, except when the whole list is one table.
+    in property <bool> framed;
+    height: line.height;
+    if line.kind == 0 : Text {
+        // In a table it stands above the names.
+        x: framed ? 4px : 18px;
+        y: 0px;
+        height: parent.height - 4px;
+        text: line.title;
+        color: Theme.fg;
+        font-size: Theme.title;
+        font-weight: 500;
+        vertical-alignment: center;
+    }
+    if line.kind == 1 : Rectangle {
+        y: 0px;
+        x: 0px;
+        width: parent.width - 10px;
+        Rectangle { y: 0px; height: 40px; border-top-left-radius: 12px; border-top-right-radius: 12px; background: Theme.canvas; }
+        Rectangle { y: 39px; height: 1px; background: Theme.line; }
+        Frame { top: true; }
+        Header { y: 0px; height: 40px; }
+    }
+    if line.kind == 2 : HorizontalLayout {
+        padding-bottom: 6px;
+        padding-right: 10px;
+        spacing: 6px;
+        for cell[c] in line.cells : Rectangle {
+            horizontal-stretch: 1;
+            preferred-width: 0px;
+            if !cell.blank : Tile { file: cell; index: line.first + c; }
+        }
+    }
+    if line.kind == 3 : Rectangle {
+        x: 0px;
+        width: parent.width - (framed ? 10px : 0px);
+        if framed : Frame { bottom: line.last; }
+        ListRow { y: 0px; height: parent.height - (line.last ? 6px : 0px); file: line.file; index: line.first; }
+    }
+}
+
+component TabItem inherits Rectangle {
+    in property <Tab> tab;
+    in property <int> index;
+    in property <bool> closable;
+    height: 32px;
+    max-width: 200px;
+    horizontal-stretch: 1;
+    border-radius: 8px;
+    background: tab.active ? Theme.active : touch.has-hover ? Theme.hover : transparent;
+    accessible-role: AccessibleRole.tab;
+    accessible-label: tab.name;
+    accessible-item-selected: tab.active;
+    accessible-action-default => { App.pick-tab(index); }
+    touch := TouchArea {
+        clicked => { App.pick-tab(index); }
+        pointer-event(event) => {
+            if event.button == PointerEventButton.middle && event.kind == PointerEventKind.up { App.close-tab(index); }
+        }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 4px;
+        Text {
+            text: tab.name;
+            color: tab.active ? Theme.fg : Theme.fg-muted;
+            font-size: Theme.caption;
+            font-weight: tab.active ? 600 : 400;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+            min-width: 0px;
+        }
+        if closable : VerticalLayout {
+            alignment: center;
+            IconButton { width: 24px; height: 24px; icon: "close"; label: "Tutup tab " + tab.name; clicked => { App.close-tab(index); } }
+        }
+    }
+}
+
+component Menu inherits FocusScope {
+    in property <length> room;
+    width: 272px;
+    height: min(box.preferred-height, room);
+    init => { self.focus(); }
+    key-pressed(event) => {
+        if event.text == Key.Escape {
+            App.menu-open = false;
+        } else if event.text == Key.DownArrow {
+            App.menu-cursor = mod(App.menu-cursor + 1, App.menu.length);
+        } else if event.text == Key.UpArrow {
+            App.menu-cursor = App.menu-cursor <= 0 ? App.menu.length - 1 : App.menu-cursor - 1;
+        } else if (event.text == Key.Return || event.text == " ") && App.menu-cursor >= 0 {
+            App.menu-pick(App.menu-cursor);
+        } else if event.text == Key.RightArrow && App.menu-cursor >= 0 && App.menu[App.menu-cursor].more {
+            App.menu-pick(App.menu-cursor);
+        }
+        return accept;
+    }
+    Rectangle {
+        background: Theme.card;
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: 12px;
+        drop-shadow-blur: 24px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: rgba(0, 0, 0, 0.25);
+    }
+    Flickable {
+        content-height: box.preferred-height;
+        box := VerticalLayout {
+            padding: 6px;
+            for entry[i] in App.menu : VerticalLayout {
+                if entry.line : Rectangle {
+                    height: 9px;
+                    Rectangle { height: 1px; background: Theme.line; }
+                }
+                Rectangle {
+                    height: 30px;
+                    border-radius: 6px;
+                    background: App.menu-cursor == i ? Theme.hover : transparent;
+                    accessible-role: list-item;
+                    accessible-label: entry.checked ? entry.text + ", dipilih" : entry.text;
+                    accessible-action-default => { App.menu-pick(i); }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 10px;
+                        if App.menu-checks : VerticalLayout {
+                            alignment: center;
+                            Icon { name: "check"; visible: entry.checked; width: 16px; height: 16px; }
+                        }
+                        Text { text: entry.text; color: entry.danger ? Theme.danger : Theme.fg; font-size: Theme.body; vertical-alignment: center; horizontal-stretch: 1; }
+                        if entry.keys != "" : Text { text: entry.keys; color: Theme.fg-muted; font-size: Theme.caption; vertical-alignment: center; }
+                        if entry.more : VerticalLayout { alignment: center; Icon { name: "forward"; width: 14px; height: 14px; colorize: Theme.fg-muted; } }
+                    }
+                    TouchArea {
+                        moved => { App.menu-cursor = i; }
+                        changed has-hover => { if self.has-hover { App.menu-cursor = i; } }
+                        clicked => { App.menu-pick(i); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component DialogBox inherits FocusScope {
+    property <Dialog> d: App.dialog;
+    init => {
+        if d.kind != "ask" {
+            self.focus();
+        } else if App.field-start < 0 {
+            first.take-focus();
+        } else {
+            first.select-start(App.field-start);
+        }
+    }
+    key-pressed(event) => {
+        if event.text == Key.Escape {
+            App.dialog-cancel();
+        } else if event.text == Key.Return && d.ok != "" {
+            App.dialog-ok();
+        } else if event.text == Key.Tab || event.text == Key.Backtab {
+            return reject;
+        }
+        return accept;
+    }
+    // Stops clicks from reaching the list behind it.
+    TouchArea { }
+    Rectangle { background: Theme.overlay; }
+    Rectangle {
+        width: min(440px, parent.width - 32px);
+        height: content.preferred-height;
+        background: Theme.card;
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: 16px;
+        drop-shadow-blur: 40px;
+        drop-shadow-offset-y: 16px;
+        drop-shadow-color: rgba(0, 0, 0, 0.3);
+        content := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            Text { text: d.title; color: Theme.fg; font-size: 18px; font-weight: 600; wrap: word-wrap; }
+            if d.text != "" : Text { text: d.text; color: Theme.fg-muted; font-size: Theme.body; wrap: word-wrap; }
+            if d.kind == "phone" : HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: 232px;
+                    height: 232px;
+                    background: white;
+                    border-radius: 12px;
+                    Image { width: 208px; height: 208px; source: App.dialog-image; image-rendering: pixelated; accessible-label: "Kode QR"; }
+                }
+            }
+            if d.kind == "phone" : HorizontalLayout {
+                alignment: space-around;
+                for part in [{ name: "Alamat", value: App.dialog-address }, { name: "Kode", value: App.dialog-code }] : VerticalLayout {
+                    spacing: 2px;
+                    Text { text: part.name; color: Theme.fg-muted; font-size: Theme.caption; }
+                    Text { text: part.value; color: Theme.fg; font-size: Theme.title; font-weight: 600; }
+                }
+            }
+            if d.kind == "about" : VerticalLayout {
+                spacing: 12px;
+                Text { text: "Tampilan"; color: Theme.fg; font-size: Theme.body; font-weight: 500; }
+                HorizontalLayout {
+                    spacing: 4px;
+                    alignment: start;
+                    Segments { labels: ["Ikut Windows", "Terang", "Gelap"]; current: App.theme; picked(i) => { App.set-theme(i); } }
+                }
+                VerticalLayout {
+                    for switch[i] in App.switches : SwitchRow { text: switch.text; on: switch.on; flipped => { App.flip(i); } }
+                }
+                if App.devices.length > 0 : HorizontalLayout {
+                    alignment: start;
+                    TextButton { text: "HP dan laptop yang kenal (" + App.devices.length + ")"; clicked => { App.show-devices(); } }
+                }
+            }
+            if d.kind == "devices" : Flickable {
+                height: min(6, App.devices.length) * 34px;
+                content-height: App.devices.length * 34px;
+                VerticalLayout {
+                    for device[i] in App.devices : SwitchRow { text: device.text; on: device.on; flipped => { App.flip-device(i); } }
+                }
+            }
+            if d.kind == "devices" : HorizontalLayout {
+                alignment: start;
+                TextButton { text: "Lupakan semua"; clicked => { App.forget-devices(); } }
+            }
+            VerticalLayout {
+                spacing: 6px;
+                visible: d.label != "";
+                height: d.label != "" ? self.preferred-height : 0px;
+                Text { text: d.label; color: Theme.fg; font-size: Theme.caption; font-weight: 500; }
+                first := Field {
+                    label: d.label;
+                    text <=> App.field;
+                    edited => { App.dialog-edited(); }
+                    accepted => { App.dialog-ok(); }
+                    escaped => { App.dialog-cancel(); }
+                }
+            }
+            if d.label2 != "" : VerticalLayout {
+                spacing: 6px;
+                Text { text: d.label2; color: Theme.fg; font-size: Theme.caption; font-weight: 500; }
+                Field {
+                    label: d.label2;
+                    text <=> App.field2;
+                    edited => { App.dialog-edited(); }
+                    accepted => { App.dialog-ok(); }
+                    escaped => { App.dialog-cancel(); }
+                }
+            }
+            if App.dialog-error != "" : Text { text: App.dialog-error; color: Theme.danger; font-size: Theme.caption; wrap: word-wrap; accessible-role: text; }
+            if App.dialog-error == "" && App.dialog-note != "" : Text { text: App.dialog-note; color: Theme.fg-muted; font-size: Theme.caption; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                TextButton { text: d.ok == "" ? "Tutup" : "Batal"; clicked => { App.dialog-cancel(); } }
+                if d.ok != "" : TextButton { text: d.ok; primary: true; enabled: App.dialog-error == ""; clicked => { App.dialog-ok(); } }
+            }
+        }
+    }
+}
+
+component NoticeBar inherits Rectangle {
+    height: 48px;
+    out property <length> wanted: line.preferred-width;
+    background: Theme.primary;
+    border-radius: 12px;
+    clip: true;
+    accessible-role: text;
+    accessible-label: App.notice;
+    line := HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 6px;
+        spacing: 8px;
+        Text { text: App.notice; color: Theme.primary-fg; font-size: Theme.body; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+        if App.job-percent >= 0 : Text { text: App.job-percent + "%"; color: Theme.primary-fg; font-size: Theme.body; font-weight: 600; vertical-alignment: center; }
+        if App.job-percent >= 0 || App.notice-undo : VerticalLayout {
+            alignment: center;
+            TextButton { text: App.job-percent >= 0 ? "Batalkan" : "Urungkan"; ink: Theme.primary-fg; clicked => { App.notice-action(); } }
+        }
+        if App.job-percent < 0 : VerticalLayout {
+            alignment: center;
+            TextButton { text: "Tutup"; ink: Theme.primary-fg; clicked => { App.notice-close(); } }
+        }
+    }
+    if App.job-percent >= 0 : Rectangle {
+        x: 0;
+        y: parent.height - self.height;
+        height: 3px;
+        width: parent.width * App.job-percent / 100;
+        background: Theme.accent;
+    }
+}
+
+export component AppWindow inherits Window {
+    title: App.title == "" ? "Laci" : App.title + " - Laci";
+    icon: @image-url("icons/app.png");
+    preferred-width: 1160px;
+    preferred-height: 740px;
+    min-width: 640px;
+    min-height: 420px;
+    background: Theme.canvas;
+    default-font-family: "Segoe UI Variable Text";
+    default-font-size: Theme.body;
+    property <length> side: App.narrow ? 192px : 248px;
+    property <bool> with-pane: App.pane && root.width >= 1060px;
+    changed width => { App.narrow = root.width < 900px; }
+    init => { App.narrow = root.width < 900px; }
+
+    // A menu that closes takes the focus with it, and then no key would work.
+    property <bool> menu-open: App.menu-open;
+    changed menu-open => {
+        if !menu-open && App.dialog.kind == "" && !search.has-focus { root.focus-list(); }
+    }
+
+    public function show-row(line: int) { list.ensure-row-visible(line, ScrollBehavior.instant); }
+    public function focus-address() { App.typing = true; }
+    public function focus-list() {
+        if Pdf.open { Pdf.focus-asked += 1; } else { keys.focus(); }
+    }
+    public function focus-search() { App.typing = false; search.focus(); search.select-all(); }
+    public function use-dark(dark: bool) { Palette.color-scheme = dark ? ColorScheme.dark : ColorScheme.light; }
+    // Around everything, so that Ctrl+F works wherever the focus is.
+    FocusScope {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        // Or a click beside a button would take the keys away from the list.
+        focus-on-click: false;
+        capture-key-pressed(event) => {
+            if event.modifiers.control && event.text.to-lowercase() == "f" && App.dialog.kind == "" && !Pdf.open {
+                root.focus-search();
+                App.menu-open = false;
+                return accept;
+            }
+            reject
+        }
+    HorizontalLayout {
+        visible: !Pdf.open;
+        padding: 8px;
+        spacing: 8px;
+        Rectangle {
+            width: side - 16px;
+            background: Theme.card;
+            border-radius: 14px;
+            border-width: 1px;
+            border-color: Theme.line;
+            VerticalLayout {
+                padding: 10px;
+                Rectangle {
+                    height: 38px;
+                    background: Theme.canvas;
+                    border-radius: 10px;
+                    border-width: 1px;
+                    border-color: search.has-focus ? Theme.accent : Theme.line;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: App.query == "" ? 10px : 4px;
+                        spacing: 8px;
+                        VerticalLayout { alignment: center; Icon { name: "search"; width: 16px; height: 16px; colorize: Theme.fg-muted; } }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            clip: true;
+                            if App.query == "" : Text {
+                                x: 0;
+                                width: 100%;
+                                text: "Cari file";
+                                color: Theme.fg-muted;
+                                font-size: Theme.body;
+                                vertical-alignment: center;
+                                height: 100%;
+                                overflow: elide;
+                            }
+                            search := TextInput {
+                                width: 100%;
+                                height: 100%;
+                                text <=> App.query;
+                                color: Theme.fg;
+                                font-size: Theme.body;
+                                vertical-alignment: center;
+                                single-line: true;
+                                accessible-label: "Cari file di semua folder, atau tempel alamat folder";
+                                edited => { App.search(self.text); }
+                                accepted => { App.search-entered(self.text); }
+                                key-pressed(event) => {
+                                    if event.text == Key.Escape {
+                                        App.query = "";
+                                        App.search("");
+                                        keys.focus();
+                                        return accept;
+                                    }
+                                    if event.text == Key.DownArrow {
+                                        keys.focus();
+                                        return accept;
+                                    }
+                                    reject
+                                }
+                            }
+                        }
+                        if App.query == "" && !App.narrow && !search.has-focus : Text { text: "Ctrl+F"; color: Theme.fg-muted; font-size: Theme.small; vertical-alignment: center; }
+                        if App.query != "" : VerticalLayout {
+                            alignment: center;
+                            IconButton {
+                                width: 28px;
+                                height: 28px;
+                                icon: "close";
+                                label: "Hapus pencarian";
+                                clicked => { App.query = ""; App.search(""); keys.focus(); }
+                            }
+                        }
+                    }
+                }
+                Rectangle { height: 10px; }
+                Flickable {
+                    vertical-stretch: 1;
+                    content-height: places.preferred-height;
+                    places := VerticalLayout {
+                        alignment: start;
+                        spacing: 2px;
+                        for place in App.places : SideItem { place: place; }
+                        if App.pins.length > 0 : SideTitle { text: "Disematkan"; }
+                        for place in App.pins : SideItem { place: place; }
+                        SideTitle { text: "Drive"; }
+                        for place in App.drives : SideItem { place: place; }
+                    }
+                }
+                Rectangle { height: 8px; }
+                SideItem { place: { name: "Kirim lewat HP atau laptop", icon: "phone", path: "laci:hp" }; }
+                SideItem { place: { name: "Pengaturan", icon: "settings", path: "laci:atur" }; }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            background: Theme.card;
+            border-radius: 14px;
+            border-width: 1px;
+            border-color: Theme.line;
+            clip: true;
+            keys := FocusScope {
+                key-pressed(event) => {
+                    if event.modifiers.alt && !event.modifiers.control {
+                        return App.key("alt+" + event.text, false, event.modifiers.shift) ? accept : reject;
+                    }
+                    return App.key(event.text, event.modifiers.control, event.modifiers.shift) ? accept : reject;
+                }
+                VerticalLayout {
+                    // Tabs take room only when there is more than one.
+                    if App.tabs.length > 1 : HorizontalLayout {
+                        height: 44px;
+                        padding: 6px;
+                        padding-left: 12px;
+                        spacing: 4px;
+                        for tab[i] in App.tabs : TabItem { tab: tab; index: i; closable: true; }
+                        IconButton { width: 32px; height: 32px; icon: "plus"; label: "Tab baru  Ctrl+T"; clicked => { App.new-tab(); } }
+                        Rectangle { horizontal-stretch: 0.001; }
+                    }
+                    HorizontalLayout {
+                        height: 56px;
+                        padding: 10px;
+                        padding-left: 12px;
+                        padding-right: 14px;
+                        spacing: 2px;
+                        IconButton { icon: "back"; label: "Kembali"; enabled: App.can-back; clicked => { App.back(); } }
+                        IconButton { icon: "forward"; label: "Maju"; enabled: App.can-forward; clicked => { App.forward(); } }
+                        if App.typing : Field {
+                            horizontal-stretch: 1;
+                            label: "Alamat folder";
+                            text: App.here;
+                            init => { self.take-focus(); }
+                            accepted => { App.address(self.text); App.typing = false; keys.focus(); }
+                            escaped => { App.typing = false; keys.focus(); }
+                            changed has-focus => { if !self.has-focus { App.typing = false; } }
+                        }
+                        // Where you are. When the path is too long, its end stays visible.
+                        if !App.typing : Rectangle {
+                            horizontal-stretch: 1;
+                            min-width: 60px;
+                            clip: true;
+                            // The empty space after the path, as in Explorer.
+                            TouchArea { enabled: !App.listing; clicked => { App.typing = true; } }
+                            HorizontalLayout {
+                                x: min(0px, parent.width - self.width);
+                                width: self.preferred-width;
+                                padding-left: 8px;
+                                padding-right: 12px;
+                                if !App.listing : HorizontalLayout {
+                                    for crumb in App.crumbs : HorizontalLayout {
+                                        Text {
+                                            text: crumb.name;
+                                            color: crumb-touch.has-hover ? Theme.fg : Theme.fg-muted;
+                                            font-size: Theme.body;
+                                            vertical-alignment: center;
+                                            crumb-touch := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { App.go(crumb.path); }
+                                                pointer-event(event) => { if event.kind == PointerEventKind.move { App.hovered-place = crumb.path; } }
+                                            }
+                                        }
+                                        VerticalLayout { alignment: center; padding-left: 3px; padding-right: 3px; Icon { width: 14px; height: 14px; name: "forward"; colorize: Theme.fg-muted; } }
+                                    }
+                                }
+                                Text { text: App.title; color: Theme.fg; font-size: Theme.body; font-weight: 600; vertical-alignment: center; }
+                            }
+                        }
+                        if App.filter != "" : Rectangle {
+                            border-radius: 8px;
+                            background: Theme.active;
+                            TextButton { text: App.filter; icon: "filter"; clicked => { App.filter-menu(self.absolute-position.x, self.absolute-position.y + 40px); } }
+                        }
+                        if App.filter == "" : IconButton { label: "Filter"; icon: "filter"; clicked => { App.filter-menu(self.absolute-position.x, self.absolute-position.y + 40px); } }
+                        IconButton { label: "Urutkan"; icon: "sort"; clicked => { App.sort-menu(self.absolute-position.x, self.absolute-position.y + 40px); } }
+                        Rectangle { width: 6px; }
+                        Segments {
+                            labels: ["Kotak", "Daftar"];
+                            icons: ["grid", "list"];
+                            current: App.view == 1 ? 0 : 1;
+                            picked(i) => { App.pick-view(i == 0); keys.focus(); }
+                        }
+                    }
+                    Rectangle { height: 1px; background: Theme.line; }
+                    HorizontalLayout {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            padding: 14px;
+                            padding-top: 10px;
+                            // What is here, and what can be done with it.
+                            HorizontalLayout {
+                                height: 36px;
+                                padding-left: 6px;
+                                spacing: 2px;
+                                Text {
+                                    text: App.selected > 0 ? App.selection-text : App.summary;
+                                    color: App.selected > 0 ? Theme.fg : Theme.fg-muted;
+                                    font-size: Theme.caption;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                    min-width: 40px;
+                                }
+                                if App.selected > 0 : TextButton { text: "Salin"; icon: "copy"; clicked => { App.do-copy(); } }
+                                if App.selected > 0 && !App.narrow : TextButton { text: "Potong"; icon: "cut"; clicked => { App.do-cut(); } }
+                                if App.selected > 0 && !App.narrow : TextButton { text: "Ganti nama"; icon: "rename"; clicked => { App.do-rename(); } }
+                                if App.selected > 0 : TextButton { text: "Hapus"; icon: "trash"; clicked => { App.do-delete(); } }
+                                if App.can-paste && App.selected == 0 : TextButton { text: "Tempel"; icon: "paste"; clicked => { App.do-paste(); } }
+                                if App.selected == 0 && !App.listing : TextButton { text: "Folder baru"; icon: "folder-plus"; clicked => { App.do-new-folder(); } }
+                                if App.selected > 0 || !App.listing : IconButton {
+                                    label: "Lainnya";
+                                    icon: "more";
+                                    clicked => { App.context(App.selected > 0 ? -2 : -1, self.absolute-position.x, self.absolute-position.y + 40px); }
+                                }
+                            }
+                            Rectangle { height: 8px; }
+                            Rectangle {
+                                // Everything in one table, with its head always in sight.
+                                property <bool> table: App.message == "" && (App.view == 2 || (App.view == 0 && App.listing));
+                                vertical-stretch: 1;
+                                border-radius: 12px;
+                                border-width: table ? 1px : 0px;
+                                border-color: Theme.line;
+                                clip: true;
+                                VerticalLayout {
+                                    padding: table ? 1px : 0px;
+                                    if table : Rectangle {
+                                        height: 40px;
+                                        background: Theme.canvas;
+                                        Header { }
+                                    }
+                                    if table : Rectangle { height: 1px; background: Theme.line; }
+                                    if table : Rectangle { height: 5px; }
+                                    area := Rectangle {
+                                        vertical-stretch: 1;
+                                        clip: true;
+                                        // The empty space around the files. A drag from here draws a frame.
+                                        space := TouchArea {
+                                            property <bool> framing;
+                                            property <length> from-x;
+                                            property <length> from-y;
+                                            pointer-event(event) => {
+                                                if event.kind == PointerEventKind.move { App.hovered = -1; }
+                                                if event.kind == PointerEventKind.up && event.button == PointerEventButton.right {
+                                                    App.context(-1, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                                                }
+                                                if event.kind == PointerEventKind.down {
+                                                    App.select(-1, event.modifiers.control, false);
+                                                    from-x = self.mouse-x;
+                                                    from-y = self.mouse-y - list.content-y;
+                                                }
+                                                if event.kind != PointerEventKind.move { framing = false; }
+                                            }
+                                            moved => {
+                                                if self.pressed && App.message == "" && (framing || abs(self.mouse-x - from-x) > 6px || abs(self.mouse-y - list.content-y - from-y) > 6px) {
+                                                    framing = true;
+                                                    App.frame(from-x, from-y, self.mouse-x, self.mouse-y - list.content-y);
+                                                }
+                                            }
+                                            scroll-event(event) => {
+                                                if event.modifiers.control {
+                                                    App.zoom(event.delta-y > 0);
+                                                    return accept;
+                                                }
+                                                reject
+                                            }
+                                        }
+                                        changed width => { App.set-width(self.width); }
+                                        init => { App.set-width(self.width); App.menu-home-x = self.absolute-position.x + 24px; App.menu-home-y = self.absolute-position.y + 24px; }
+
+                                        list := ListView {
+                                            visible: App.message == "";
+                                            width: 100%;
+                                            height: 100%;
+                                            for line in App.lines : LineItem { width: list.visible-width; line: line; framed: !table; }
+                                        }
+                                        if space.framing : Rectangle {
+                                            x: min(space.from-x, space.mouse-x);
+                                            y: min(space.from-y + list.content-y, space.mouse-y);
+                                            width: abs(space.from-x - space.mouse-x);
+                                            height: abs(space.from-y + list.content-y - space.mouse-y);
+                                            border-width: 1px;
+                                            border-color: Theme.accent;
+                                            background: Theme.accent.with-alpha(15%);
+                                        }
+                                        // The list follows a frame that goes past its edge.
+                                        Timer {
+                                            interval: 16ms;
+                                            running: space.framing && (space.mouse-y < 0px || space.mouse-y > area.height);
+                                            triggered => {
+                                                list.content-y = clamp(list.content-y + (space.mouse-y < 0px ? 14px : -14px), min(0px, area.height - list.content-height), 0px);
+                                                App.frame(space.from-x, space.from-y, space.mouse-x, space.mouse-y - list.content-y);
+                                            }
+                                        }
+                                        if App.message != "" : VerticalLayout {
+                                            alignment: center;
+                                            spacing: 14px;
+                                            FolderPicture { height: 96px; opacity: 0.7; }
+                                            Text {
+                                                horizontal-alignment: center;
+                                                text: App.message;
+                                                color: Theme.fg-muted;
+                                                font-size: Theme.body;
+                                                wrap: word-wrap;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if with-pane : DetailPane { width: 264px; }
+                    }
+                }
+            }
+        }
+    }
+
+    if Pdf.open : PdfEditor { width: root.width; height: root.height; }
+    if App.notice != "" : NoticeBar {
+        x: side + (root.width - side - 8px - self.width) / 2;
+        y: root.height - self.height - 28px;
+        width: min(root.width - side - 48px, self.wanted);
+    }
+    if App.menu-open : TouchArea {
+        clicked => { App.menu-open = false; }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.right { App.menu-open = false; }
+        }
+        Menu {
+            x: clamp(App.menu-x, 8px, root.width - self.width - 8px);
+            y: clamp(App.menu-y, 8px, max(8px, root.height - self.height - 8px));
+            room: root.height - 16px;
+        }
+    }
+    }
+    if App.dialog.kind != "" : DialogBox { }
+    if Pdf.ask != "" : PdfAsk { }
+
+    property <bool> tip-shown;
+    property <string> tip: Tip.text;
+    changed tip => { tip-shown = false; }
+    Timer {
+        interval: 500ms;
+        running: Tip.text != "" && !tip-shown;
+        triggered => { tip-shown = true; }
+    }
+    if tip-shown && Tip.text != "" && !App.menu-open : Rectangle {
+        x: clamp(Tip.x - self.width / 2, 8px, root.width - self.width - 8px);
+        y: Tip.y;
+        width: tip-text.preferred-width + 20px;
+        height: 28px;
+        border-radius: 6px;
+        background: Theme.primary;
+        tip-text := Text { text: Tip.text; color: Theme.primary-fg; font-size: Theme.small; vertical-alignment: center; }
+    }
+}
