@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Laci</title>
+<style nonce="@NONCE@">
+:root { --canvas: #f5f5f5; --card: #fff; --line: #e6e6e6; --fg: #1b1b1b; --muted: #626262; --on: #fff; --bad: #c22a1f; --focus: #0b63ce }
+@media (prefers-color-scheme: dark) { :root { --canvas: #121212; --card: #1b1b1b; --line: #303030; --fg: #ececec; --muted: #a3a3a3; --on: #1b1b1b; --bad: #ff9186; --focus: #72aef8 } }
+* { box-sizing: border-box }
+body { margin: 0 auto; max-width: 560px; padding: 24px 16px calc(24px + env(safe-area-inset-bottom)); background: var(--canvas); color: var(--fg); font: 16px/1.5 system-ui, sans-serif }
+h1 { font-size: 22px; line-height: 30px; margin: 0 0 4px; letter-spacing: -.02em }
+h2 { font-size: 16px; margin: 32px 0 8px }
+p { margin: 0 0 16px; color: var(--muted) }
+label { display: flex; align-items: center; justify-content: center; min-height: 52px; border-radius: 10px; background: var(--fg); color: var(--on); font-weight: 600 }
+input { position: absolute; opacity: 0; width: 1px; height: 1px }
+input:focus-visible + label, a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+button { min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--fg); font: inherit; font-weight: 500 }
+button.utama { border: 0; background: var(--fg); color: var(--on) }
+textarea { display: block; width: 100%; min-height: 88px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--fg); font: inherit; resize: vertical }
+label.kedua { margin-top: 10px; border: 1px solid var(--line); background: var(--card); color: var(--fg) }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+.baris { display: flex; gap: 8px; margin-top: 10px; align-items: center }
+.baris span { color: var(--muted); font-size: 14px }
+canvas { display: block; width: 100%; border-radius: 12px; touch-action: none }
+[hidden] { display: none !important }
+#ambil { margin-top: 10px }
+ul { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 12px }
+ul:empty { display: none }
+li + li { border-top: 1px solid var(--line) }
+li > a, li > div { display: flex; gap: 12px; justify-content: space-between; align-items: center; min-height: 52px; padding: 8px 16px; color: inherit; text-decoration: none }
+li span:first-child { overflow-wrap: anywhere }
+li span:last-child { flex: none; color: var(--muted); font-size: 14px }
+.gagal { color: var(--bad) !important }
+</style>
+</head>
+<body>
+<h1>Laci</h1>
+<p>Tersambung ke laptop. Biarkan halaman ini terbuka sampai selesai.</p>
+<input type="file" id="pilih" multiple>
+<label for="pilih">Kirim file ke laptop</label>
+<input type="file" id="foto" accept="image/*" capture="environment">
+<label for="foto" class="kedua" id="foto-teks">Foto dokumen jadi PDF</label>
+<section id="pindai" hidden>
+<h2>Geser titik ke sudut kertas</h2>
+<canvas id="kertas"></canvas>
+<div class="baris"><button class="utama" id="pakai">Pakai</button><button id="ulang">Batal</button></div>
+</section>
+<div class="baris" id="lembar" hidden><button class="utama" id="jadi">Jadikan PDF</button><span id="jumlah"></span></div>
+<h2 id="judul" hidden>Terkirim</h2>
+<ul id="kirim" aria-live="polite"></ul>
+<section id="dari" hidden>
+<h2>Dari laptop</h2>
+<div id="teks-laptop" hidden><textarea id="masuk" readonly aria-label="Teks dari laptop"></textarea><div class="baris"><button id="salin">Salin teks</button></div></div>
+<ul id="ambil"></ul>
+</section>
+<h2>Teks</h2>
+<textarea id="teks" placeholder="Tulis atau tempel teks atau tautan" aria-label="Teks untuk laptop"></textarea>
+<div class="baris"><button id="kirim-teks">Kirim ke laptop</button><span id="teks-hasil" role="status"></span></div>
+<script nonce="@NONCE@">
+const list = document.getElementById('kirim');
+const input = document.getElementById('pilih');
+const waiting = [];
+let busy = false;
+input.addEventListener('change', () => {
+  for (const file of input.files) {
+    const row = document.createElement('li');
+    const line = document.createElement('div');
+    const name = document.createElement('span');
+    const state = document.createElement('span');
+    name.textContent = file.name;
+    state.textContent = 'Menunggu';
+    line.append(name, state);
+    row.append(line);
+    list.append(row);
+    waiting.push({ file, state });
+  }
+  document.getElementById('judul').hidden = false;
+  input.value = '';
+  next();
+});
+function next() {
+  if (busy || !waiting.length) return;
+  busy = true;
+  const { file, state } = waiting.shift();
+  const request = new XMLHttpRequest();
+  const end = (text, bad) => {
+    state.textContent = text;
+    state.className = bad ? 'gagal' : '';
+    busy = false;
+    next();
+  };
+  request.open('POST', 'kirim?nama=' + encodeURIComponent(file.name));
+  request.setRequestHeader('Content-Type', 'application/octet-stream');
+  request.upload.onprogress = (e) => { state.textContent = Math.floor(e.loaded * 100 / (e.total || 1)) + '%'; };
+  request.onload = () => request.status === 200 ? end('Sampai') : end(request.responseText || 'Gagal, coba lagi', true);
+  request.onerror = () => end('Terputus. Cek jendela di laptop masih terbuka', true);
+  request.send(file);
+}
+
+const $ = (id) => document.getElementById(id);
+const post = async (path, body) => {
+  const answer = await fetch(path, { method: 'POST', body });
+  const text = await answer.text();
+  if (!answer.ok) throw new Error(text);
+  return text;
+};
+const gone = 'Terputus. Cek jendela di laptop masih terbuka';
+const reason = (e) => e instanceof TypeError ? gone : e.message;
+
+// What the laptop offers can change while this page is open.
+let shown = '';
+async function look() {
+  try {
+    const answer = await fetch('isi');
+    const text = await answer.text();
+    if (answer.ok && text !== shown) {
+      shown = text;
+      const { files, text: note } = JSON.parse(text);
+      $('ambil').replaceChildren(...files.map((file, i) => {
+        const [row, link, name, size] = ['li', 'a', 'span', 'span'].map((t) => document.createElement(t));
+        link.href = 'ambil/' + i + '?nama=' + encodeURIComponent(file.name);
+        link.download = '';
+        name.textContent = file.name;
+        size.textContent = file.size;
+        link.append(name, size);
+        row.append(link);
+        return row;
+      }));
+      $('masuk').value = note;
+      $('teks-laptop').hidden = !note;
+      $('dari').hidden = !note && !files.length;
+    }
+  } catch { }
+  setTimeout(look, 2000);
+}
+look();
+$('salin').addEventListener('click', () => {
+  // The new way needs https, which a laptop in the office has no certificate for.
+  $('masuk').select();
+  $('salin').textContent = document.execCommand('copy') ? 'Tersalin' : 'Tahan teksnya untuk menyalin';
+  setTimeout(() => { $('salin').textContent = 'Salin teks'; }, 2000);
+});
+$('kirim-teks').addEventListener('click', async () => {
+  const text = $('teks').value;
+  if (!text) return;
+  try {
+    await post('teks', text);
+    $('teks').value = '';
+    $('teks-hasil').textContent = 'Sampai. Tinggal tempel di laptop';
+  } catch (e) { $('teks-hasil').textContent = reason(e); }
+});
+
+const canvas = $('kertas');
+const pen = canvas.getContext('2d');
+const photo = document.createElement('canvas');
+let corners = [], held = -1, pages = 0;
+post('pindai-baru', '').catch(() => {});
+$('foto').addEventListener('change', async () => {
+  const file = $('foto').files[0];
+  $('foto').value = '';
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  try {
+    // An image element turns a photo the right way up by itself.
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, 2600 / Math.max(image.naturalWidth, image.naturalHeight));
+    photo.width = Math.round(image.naturalWidth * scale);
+    photo.height = Math.round(image.naturalHeight * scale);
+    photo.getContext('2d').drawImage(image, 0, 0, photo.width, photo.height);
+    corners = [[.08, .08], [.92, .08], [.92, .92], [.08, .92]];
+    $('pindai').hidden = false;
+    draw();
+    $('pindai').scrollIntoView({ behavior: 'smooth' });
+  } catch { $('jumlah').textContent = 'Foto ini tidak bisa dibuka'; $('lembar').hidden = false; }
+  URL.revokeObjectURL(url);
+});
+function draw() {
+  const ratio = window.devicePixelRatio || 1;
+  canvas.width = canvas.clientWidth * ratio;
+  canvas.height = canvas.width * photo.height / photo.width;
+  pen.drawImage(photo, 0, 0, canvas.width, canvas.height);
+  const at = corners.map(([x, y]) => [x * canvas.width, y * canvas.height]);
+  pen.beginPath();
+  at.forEach(([x, y], i) => i ? pen.lineTo(x, y) : pen.moveTo(x, y));
+  pen.closePath();
+  pen.lineWidth = 2 * ratio;
+  pen.strokeStyle = '#0b63ce';
+  pen.stroke();
+  for (const [x, y] of at) {
+    pen.beginPath();
+    pen.arc(x, y, 11 * ratio, 0, 7);
+    pen.fillStyle = '#fff';
+    pen.fill();
+    pen.stroke();
+  }
+}
+const place = (e) => {
+  const box = canvas.getBoundingClientRect();
+  return [(e.clientX - box.left) / box.width, (e.clientY - box.top) / box.height].map((n) => Math.min(1, Math.max(0, n)));
+};
+canvas.addEventListener('pointerdown', (e) => {
+  const [x, y] = place(e);
+  const far = corners.map((c) => Math.hypot(c[0] - x, (c[1] - y) * photo.height / photo.width));
+  held = far.indexOf(Math.min(...far));
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', (e) => { if (held >= 0) { corners[held] = place(e); draw(); } });
+canvas.addEventListener('pointerup', () => { held = -1; });
+canvas.addEventListener('pointercancel', () => { held = -1; });
+$('ulang').addEventListener('click', () => { $('pindai').hidden = true; });
+$('pakai').addEventListener('click', async () => {
+  $('pakai').disabled = true;
+  $('lembar').hidden = false;
+  $('jumlah').textContent = 'Merapikan...';
+  try {
+    const body = await new Promise((done) => photo.toBlob(done, 'image/jpeg', .9));
+    pages = +await post('pindai?sudut=' + corners.flat().map((n) => n.toFixed(4)).join(','), body);
+    $('pindai').hidden = true;
+    $('jumlah').textContent = pages + ' halaman';
+    $('foto-teks').textContent = 'Tambah halaman';
+  } catch (e) { $('jumlah').textContent = reason(e); }
+  $('pakai').disabled = false;
+});
+$('jadi').addEventListener('click', async () => {
+  try {
+    const name = await post('jadi-pdf', '');
+    $('jumlah').textContent = name + ' sudah ada di laptop';
+    $('foto-teks').textContent = 'Foto dokumen jadi PDF';
+  } catch (e) { $('jumlah').textContent = reason(e); }
+});
+</script>
+</body>
+</html>
