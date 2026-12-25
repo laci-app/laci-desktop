@@ -2,7 +2,7 @@
 
 <h1 align="center">Laci</h1>
 
-<p align="center">Pengelola file Windows yang cepat, untuk orang yang bukan orang IT.<br>
+<p align="center">Pengelola file Windows yang cepat.<br>
 Cari, rapikan, ubah PDF dan gambar, lalu kirim ke HP atau laptop lain. Tanpa akun, tanpa cloud, tanpa iklan.</p>
 
 <p align="center"><a href="https://github.com/laci-app/laci-desktop/releases/latest"><b>Unduh untuk Windows</b></a> · <a href="https://github.com/laci-app/laci-mobile/releases/latest"><b>Unduh untuk Android</b></a></p>
