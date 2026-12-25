@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Laci</title>
+<style nonce="@NONCE@">
+:root { --canvas: #f5f5f5; --card: #fff; --line: #868686; --fg: #1b1b1b; --muted: #626262; --on: #fff; --bad: #c22a1f; --focus: #0b63ce }
+@media (prefers-color-scheme: dark) { :root { --canvas: #121212; --card: #1b1b1b; --line: #767676; --fg: #ececec; --muted: #a3a3a3; --on: #1b1b1b; --bad: #ff9186; --focus: #72aef8 } }
+* { box-sizing: border-box }
+body { margin: 0 auto; max-width: 360px; padding: 15vh 16px 24px; background: var(--canvas); color: var(--fg); font: 16px/1.5 system-ui, sans-serif }
+h1 { font-size: 22px; line-height: 30px; margin: 0 0 4px; letter-spacing: -.02em }
+p { margin: 0 0 16px; color: var(--muted) }
+input, button { width: 100%; min-height: 52px; border-radius: 10px; font: inherit }
+input { border: 1px solid var(--line); background: var(--card); color: var(--fg); text-align: center; font-size: 24px; letter-spacing: .3em }
+button { margin-top: 12px; border: 0; background: var(--fg); color: var(--on); font-weight: 600 }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px }
+#salah { color: var(--bad); margin: 12px 0 0 }
+</style>
+</head>
+<body>
+<h1>Laci</h1>
+<p id="petunjuk">Masukkan kode 6 angka yang tampil di laptop.</p>
+<form>
+<input id="kode" inputmode="numeric" autocomplete="off" maxlength="7" aria-labelledby="petunjuk" autofocus>
+<button>Sambungkan</button>
+</form>
+<p id="salah" role="alert"></p>
+<script nonce="@NONCE@">
+document.querySelector('form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const error = document.getElementById('salah');
+  error.textContent = '';
+  try {
+    const answer = await fetch('/masuk', { method: 'POST', body: document.getElementById('kode').value });
+    const text = await answer.text();
+    if (answer.ok) location.replace(text.split('\n')[0]);
+    else error.textContent = text;
+  } catch { error.textContent = 'Terputus. Cek jendela di laptop masih terbuka.'; }
+});
+</script>
+</body>
+</html>
