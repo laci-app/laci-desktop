@@ -235,6 +235,10 @@ impl Files {
     }
 
     /// With the ones that the filter hides.
+    pub fn all(&self) -> Vec<Entry> {
+        self.all.borrow().clone()
+    }
+
     pub fn count_all(&self) -> usize {
         self.all.borrow().len()
     }
