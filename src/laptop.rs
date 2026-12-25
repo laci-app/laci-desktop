@@ -75,8 +75,8 @@ fn greeting(answer: &str) -> Option<(u32, String)> {
 fn same_version(theirs: u32) -> Outcome<()> {
     match theirs.cmp(&VERSION) {
         std::cmp::Ordering::Equal => Ok(()),
-        std::cmp::Ordering::Less => Err("Laci di laptop itu versi lama. Perbarui dulu di sana.".into()),
-        std::cmp::Ordering::Greater => Err("Laci di laptop ini versi lama. Perbarui dulu di sini.".into()),
+        std::cmp::Ordering::Less => Err("Laci di laptop itu versi lama. Update dulu di sana.".into()),
+        std::cmp::Ordering::Greater => Err("Laci di laptop ini versi lama. Update dulu di sini.".into()),
     }
 }
 
