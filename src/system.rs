@@ -8,7 +8,7 @@ use crate::laptop::Laptop;
 use crate::secure::is_print;
 use windows::Win32::UI::WindowsAndMessaging::{SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos};
 use windows::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DwmSetWindowAttribute};
-use windows::Win32::UI::Controls::{SetWindowThemeAttribute, WTA_NONCLIENT, WTA_OPTIONS, WTNCA_NODRAWCAPTION, WTNCA_NODRAWICON, WTNCA_NOSYSMENU};
+use windows::Win32::UI::Controls::{SetWindowThemeAttribute, WTA_NONCLIENT, WTA_OPTIONS, WTNCA_NODRAWCAPTION};
 use windows::Win32::Foundation::{FILETIME, HWND, POINT, SYSTEMTIME};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::Storage::FileSystem::{
@@ -22,7 +22,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VIRTUAL_KEY}
 use windows::Win32::UI::Shell::{
     ASSOCF_NONE, ASSOCSTR_COMMAND, AssocQueryStringW, FOLDERID_SkyDrive, SHEmptyRecycleBinW,
     FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos, KNOWN_FOLDER_FLAG,
-    SHGetKnownFolderPath, ShellExecuteW,
+    SHGetKnownFolderPath, ShellExecuteExW, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SW_SHOWNORMAL};
 use windows::core::{GUID, HSTRING, PCWSTR};
@@ -132,11 +132,11 @@ fn phones() -> Vec<Drive> {
     items.flatten().filter_map(phone).collect()
 }
 
-/// Gives the title bar the color of the window and leaves only its buttons. The name stays
-/// in the taskbar. Windows 10 does not know the color and keeps its own.
+/// Gives the title bar the color of the window and leaves its logo and buttons. The name
+/// stays in the taskbar. Windows 10 does not know the color and keeps its own.
 pub fn paint_title_bar(window: isize, color: u32) {
     let window = HWND(window as *mut _);
-    let hide = WTNCA_NODRAWCAPTION | WTNCA_NODRAWICON | WTNCA_NOSYSMENU;
+    let hide = WTNCA_NODRAWCAPTION;
     let options = WTA_OPTIONS { dwFlags: hide, dwMask: hide };
     // Windows wants blue first.
     let color = (color & 0xff) << 16 | color & 0xff00 | color >> 16;
@@ -148,7 +148,7 @@ pub fn paint_title_bar(window: isize, color: u32) {
 }
 
 /// Opens a file with the program Windows chose for it, or does something else that
-/// Windows knows for its type: "openas" lets the user choose, "print", "edit", "runas".
+/// Windows knows for its type: "print", "edit", "runas", or what a program added.
 /// Can take seconds, so call it on its own thread.
 pub fn run(path: &Path, verb: &str) -> bool {
     let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
@@ -156,10 +156,17 @@ pub fn run(path: &Path, verb: &str) -> bool {
     let verb = if verb.is_empty() { PCWSTR::null() } else { PCWSTR(verb.as_ptr()) };
     let file = HSTRING::from(path.as_os_str());
     let folder = path.parent().map(|p| HSTRING::from(p.as_os_str())).unwrap_or_default();
-    let result = unsafe {
-        ShellExecuteW(None, verb, &file, PCWSTR::null(), &folder, SW_SHOWNORMAL)
+    // The thread ends right after this, so Windows may not go on in the background.
+    let mut job = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+        fMask: SEE_MASK_NOASYNC,
+        lpVerb: verb,
+        lpFile: PCWSTR(file.as_ptr()),
+        lpDirectory: PCWSTR(folder.as_ptr()),
+        nShow: SW_SHOWNORMAL.0,
+        ..Default::default()
     };
-    result.0 as usize > 32
+    unsafe { ShellExecuteExW(&mut job) }.is_ok()
 }
 
 /// Whether some program can do this with files of this type.
@@ -171,7 +178,7 @@ pub fn can(path: &Path, verb: &str) -> bool {
     length > 1
 }
 
-fn class_text(key: &str, value: &str) -> Option<String> {
+pub fn class_text(key: &str, value: &str) -> Option<String> {
     let (key, value) = (HSTRING::from(key), HSTRING::from(value));
     let mut text = [0u16; 600];
     let mut bytes = size_of_val(&text) as u32;
