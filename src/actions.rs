@@ -6,7 +6,11 @@ use super::*;
 pub enum Action {
     Open,
     OpenTab,
+    /// The window of Windows with all programs.
     OpenWith,
+    /// The number in the list of programs that was made for the menu.
+    Program(usize),
+    Share,
     ShowPlace,
     Copy,
     Cut,
@@ -109,20 +113,21 @@ pub enum Sub {
     /// For the type of the selected files.
     Tools,
     Laptops,
+    Programs,
     Clean,
     MoreFile,
     MoreFolder,
 }
 
-/// The switches in the settings.
-pub const SWITCHES: [(Action, &str); 7] = [
-    (Action::Endings, "Tampilkan akhiran nama, misalnya .pdf"),
-    (Action::Hidden, "Tampilkan file tersembunyi"),
-    (Action::Checks, "Kotak centang untuk memilih"),
-    (Action::Kinds, "Kolom Jenis di tabel"),
-    (Action::Dense, "Baris rapat"),
-    (Action::Pane, "Panel detail di kanan"),
-    (Action::Ready, "Selalu siap menerima dari perangkat kenal"),
+/// The switches in the settings, each with a line that explains it.
+pub const SWITCHES: [(Action, &str, &str); 7] = [
+    (Action::Endings, "Tampilkan ekstensi file", "Nama ditulis lengkap, misalnya Surat tugas.pdf."),
+    (Action::Hidden, "Tampilkan file tersembunyi", "File sistem yang biasanya tidak perlu disentuh."),
+    (Action::Checks, "Kotak centang untuk memilih", "Pilih beberapa file tanpa menahan Ctrl."),
+    (Action::Kinds, "Tampilkan kolom jenis file (PDF, Word, Excel)", "Kolom tambahan di tampilan tabel."),
+    (Action::Dense, "Baris rapat", "Lebih banyak file terlihat di tampilan tabel."),
+    (Action::Pane, "Panel detail di kanan", "Isi, ukuran, dan alat untuk file yang dipilih."),
+    (Action::Ready, "Selalu siap menerima file", "Perangkat yang dikenal bisa mengirim selama Laci terbuka."),
 ];
 
 pub const DAYS: [(u32, &str); 5] =
@@ -163,7 +168,7 @@ fn for_sub(sub: Sub, files: &[Entry], searching: bool) -> Vec<Item> {
         self::Sub::Sort => for_sort(),
         self::Sub::New => {
             let mut menu = vec![(NewFolder, "Folder".into(), "Ctrl+Shift+N", false), item(New("txt"), "Dokumen teks")];
-            let office = [("docx", "Dokumen Word"), ("xlsx", "Lembar Excel"), ("pptx", "Presentasi PowerPoint")];
+            let office = [("docx", "Dokumen Word"), ("xlsx", "Spreadsheet Excel"), ("pptx", "Presentasi PowerPoint")];
             // Offered only when Office is there to open them.
             menu.extend(office.into_iter().filter(|(end, _)| system::template(end).is_some()).map(|(end, text)| item(New(end), text)));
             menu
@@ -187,6 +192,8 @@ fn for_sub(sub: Sub, files: &[Entry], searching: bool) -> Vec<Item> {
         ],
         self::Sub::Clean => for_folder(),
         self::Sub::Tools => tools(files),
+        // Made by `State::sub_menu`, which keeps the programs.
+        self::Sub::Programs => Vec::new(),
         self::Sub::Laptops => {
             let known = system::load_laptops().into_iter().enumerate();
             let mut menu: Vec<Item> = known.map(|(i, l)| (Laptop(Some(i)), l.name, "", false)).collect();
@@ -202,14 +209,14 @@ fn for_sub(sub: Sub, files: &[Entry], searching: bool) -> Vec<Item> {
                 menu.push(item(Admin, "Jalankan sebagai administrator"));
             }
             if one && first.is_some_and(|f| Group::of(&f.name, f.is_dir) == Group::Picture) {
-                menu.push(item(Windows("setdesktopwallpaper"), "Jadikan latar Desktop"));
+                menu.push(item(Windows("setdesktopwallpaper"), "Jadikan wallpaper"));
             }
-            menu.push((CopyPath, "Salin alamat".into(), "Ctrl+Shift+C", false));
+            menu.push((CopyPath, "Copy path".into(), "Ctrl+Shift+C", false));
             if !searching {
                 menu.push((Duplicate, "Gandakan".into(), "Ctrl+D", false));
-                menu.push(item(LinkHere, "Buat pintasan di sini"));
+                menu.push(item(LinkHere, "Buat shortcut di sini"));
             }
-            menu.push(item(Shortcut, "Taruh pintasan di Desktop"));
+            menu.push(item(Shortcut, "Taruh shortcut di Desktop"));
             menu.push((LockZip, "Jadikan ZIP berkata sandi".into(), "", true));
             menu.push(item(Pack("7z"), "Jadikan 7z"));
             menu.push(item(Pack("tar"), "Jadikan TAR"));
@@ -220,10 +227,9 @@ fn for_sub(sub: Sub, files: &[Entry], searching: bool) -> Vec<Item> {
         self::Sub::MoreFolder => vec![
             (NewTab, "Buka di tab baru".into(), "Ctrl+T", false),
             (NewWindow, "Buka di jendela baru".into(), "Ctrl+N", false),
-            item(Terminal, "Buka di Terminal"),
             (Address, "Ketik alamat folder".into(), "Ctrl+L", true),
-            (CopyPath, "Salin alamat folder".into(), "Ctrl+Shift+C", false),
-            item(Pin, "Sematkan di samping"),
+            (CopyPath, "Copy path folder".into(), "Ctrl+Shift+C", false),
+            item(Pin, "Pin ke sidebar"),
             (FullScreen, "Layar penuh".into(), "F11", true),
             (WindowsMenu, "Menu lengkap Windows".into(), "Shift+F10", false),
         ],
@@ -256,17 +262,21 @@ fn for_empty_space(can_paste: bool, can_redo: bool) -> Vec<Item> {
     let mut menu = vec![item(Sub(self::Sub::New), "Baru")];
     if can_paste {
         menu.push((Paste, "Tempel".into(), "Ctrl+V", false));
-        menu.push(item(PasteLinks, "Tempel sebagai pintasan"));
+        menu.push(item(PasteLinks, "Tempel sebagai shortcut"));
     }
-    menu.push((Undo, "Urungkan".into(), "Ctrl+Z", false));
+    menu.push((Undo, "Undo".into(), "Ctrl+Z", false));
     if can_redo {
-        menu.push((Redo, "Ulangi".into(), "Ctrl+Y", false));
+        menu.push((Redo, "Redo".into(), "Ctrl+Y", false));
     }
     menu.push((Sub(self::Sub::View), "Tampilan".into(), "", true));
     menu.push(item(Sub(self::Sub::Sort), "Urutkan"));
-    menu.push((Refresh, "Muat ulang".into(), "F5", false));
+    menu.push((Refresh, "Refresh".into(), "F5", false));
     menu.push((SelectAll, "Pilih semua".into(), "Ctrl+A", true));
     menu.push(item(Invert, "Balik pilihan"));
+    menu.push((Terminal, "Buka di Terminal".into(), "", true));
+    if !programs::for_folder().is_empty() {
+        menu.push(item(Sub(self::Sub::Programs), "Buka dengan"));
+    }
     menu.push((Sub(self::Sub::Clean), "Cari dan bereskan".into(), "", true));
     menu.push(item(Sub(self::Sub::MoreFolder), "Lainnya"));
     menu.push((Properties, "Properti".into(), "Alt+Enter", false));
@@ -281,7 +291,7 @@ pub fn for_place(path: &Path, pinned: bool, drive: Option<bool>) -> Vec<Item> {
     }
     let mut menu = vec![item(SideTab, "Buka di tab baru"), item(SideWindow, "Buka di jendela baru")];
     if pinned {
-        menu.push(item(Unpin, "Lepas dari samping"));
+        menu.push(item(Unpin, "Unpin dari sidebar"));
     }
     if let Some(removable) = drive {
         if removable {
@@ -362,14 +372,14 @@ fn general_tools(files: &[Entry]) -> Vec<Item> {
     let one = files.len() == 1 && !files[0].is_dir;
     let is_archive = |f: &Entry| extension(f) == "zip" || OTHER_ARCHIVES.contains(&extension(f).as_str());
     let mut menu = vec![if one && is_archive(&files[0]) {
-        item(Action::Unzip, "Keluarkan isinya")
+        item(Action::Unzip, "Extract")
     } else {
         item(Action::Zip, "Jadikan ZIP")
     }];
     if files.iter().all(|f| !f.is_dir) {
         menu.push(item(Action::Phone, "Kirim ke HP"));
         menu.push(item(Action::Sub(Sub::Laptops), "Kirim ke laptop"));
-        menu.push(item(Action::Windows("Windows.ModernShare"), "Bagikan"));
+        menu.push(item(Action::Share, "Bagikan"));
     }
     menu
 }
@@ -382,7 +392,7 @@ pub fn for_files(files: &[Entry], searching: bool) -> Vec<Item> {
     if one {
         menu.push((Open, "Buka".into(), "Enter", false));
         if all_files {
-            menu.push(item(OpenWith, "Buka dengan..."));
+            menu.push(item(Sub(self::Sub::Programs), "Buka dengan"));
             if can_edit(&files[0]) {
                 menu.push(item(Edit, "Edit"));
             }
@@ -392,7 +402,11 @@ pub fn for_files(files: &[Entry], searching: bool) -> Vec<Item> {
         } else {
             menu.push(item(OpenTab, "Buka di tab baru"));
             menu.push(item(NewWindow, "Buka di jendela baru"));
-            menu.push(item(Pin, "Sematkan di samping"));
+            menu.push(item(Terminal, "Buka di Terminal"));
+            if !programs::for_folder().is_empty() {
+                menu.push(item(Sub(self::Sub::Programs), "Buka dengan"));
+            }
+            menu.push(item(Pin, "Pin ke sidebar"));
         }
         if searching {
             menu.push(item(ShowPlace, "Buka lokasinya"));
@@ -455,9 +469,16 @@ fn edit(path: &Path) -> bool {
     std::process::Command::new(program).arg(path).spawn().is_ok()
 }
 
+fn has_checks(menu: &[Item]) -> bool {
+    menu.iter().any(|m| matches!(m.0, Action::Sort(_) | Action::Days(_) | Action::View(_) | Action::Parts(_)))
+}
+
 impl State {
-    /// `index` is a file, -1 for the empty space, -2 for the selection as it is.
+    /// `index` is a file, -1 for the empty space, -2 for the selection as it is. The button
+    /// at the top sends -3 and -4 for these two: there a submenu waits for a click.
     pub fn open_menu(&self, index: i32, x: f32, y: f32) {
+        let hover = index >= -2;
+        let index = if hover { index } else { index + 2 };
         if let Ok(index) = usize::try_from(index)
             && !self.files.is_selected(index)
         {
@@ -474,6 +495,7 @@ impl State {
             for_files(&self.files.selection(), self.files.is_searching())
         };
         self.show_menu(menu, x, y);
+        self.app().set_menu_hover(hover);
     }
 
     pub fn show_menu(&self, menu: Vec<Item>, x: f32, y: f32) {
@@ -481,13 +503,16 @@ impl State {
         let app = self.app();
         app.set_menu_x(x);
         app.set_menu_y(y);
+        app.set_menu_hover(false);
+        app.set_submenu(ModelRc::default());
+        app.set_submenu_of(-1);
         app.set_menu_open(true);
     }
 
     fn fill_menu(&self, menu: Vec<Item>) {
         let app = self.app();
         app.set_menu(self.menu_entries(&menu));
-        app.set_menu_checks(menu.iter().any(|m| matches!(m.0, Action::Sort(_) | Action::Days(_) | Action::View(_) | Action::Parts(_))));
+        app.set_menu_checks(has_checks(&menu));
         *self.menu.borrow_mut() = menu.iter().map(|m| m.0).collect();
         app.set_menu_cursor(-1);
     }
@@ -495,9 +520,57 @@ impl State {
     /// An entry of the open menu was chosen.
     pub fn menu_pick(&self, index: usize) {
         let Some(action) = self.menu.borrow().get(index).copied() else { return };
-        if let Action::Sub(sub) = action {
-            return self.fill_menu(for_sub(sub, &self.files.selection(), self.files.is_searching()));
+        match action {
+            Action::Sub(_) if self.app().get_menu_hover() => self.menu_enter(index),
+            Action::Sub(sub) => self.fill_menu(self.sub_menu(sub)),
+            _ => self.menu_do(action),
         }
+    }
+
+    /// The mouse rests on an entry: its submenu opens beside the menu, or the open one closes.
+    pub fn menu_enter(&self, index: usize) {
+        let app = self.app();
+        app.set_submenu_of(index as i32);
+        app.set_submenu_y(app.get_menu_row_y());
+        let menu = match self.menu.borrow().get(index) {
+            Some(Action::Sub(sub)) => self.sub_menu(*sub),
+            _ => Vec::new(),
+        };
+        self.fill_submenu(menu);
+    }
+
+    fn fill_submenu(&self, menu: Vec<Item>) {
+        let app = self.app();
+        app.set_submenu_checks(has_checks(&menu));
+        app.set_submenu(self.menu_entries(&menu));
+        app.set_submenu_cursor(-1);
+        *self.submenu.borrow_mut() = menu.iter().map(|m| m.0).collect();
+    }
+
+    pub fn submenu_pick(&self, index: usize) {
+        let Some(action) = self.submenu.borrow().get(index).copied() else { return };
+        match action {
+            Action::Sub(sub) => self.fill_submenu(self.sub_menu(sub)),
+            _ => self.menu_do(action),
+        }
+    }
+
+    fn sub_menu(&self, sub: Sub) -> Vec<Item> {
+        let selection = self.files.selection();
+        if sub != Sub::Programs {
+            return for_sub(sub, &selection, self.files.is_searching());
+        }
+        let file = selection.first().filter(|f| !f.is_dir);
+        let list = file.map_or_else(programs::for_folder, |f| programs::for_file(&f.path));
+        let mut menu: Vec<Item> = list.iter().enumerate().map(|(i, p)| item(Action::Program(i), &p.name)).collect();
+        if file.is_some() {
+            menu.push((Action::OpenWith, "Pilih aplikasi lain...".into(), "", !menu.is_empty()));
+        }
+        *self.programs.borrow_mut() = list;
+        menu
+    }
+
+    fn menu_do(&self, action: Action) {
         self.app().set_menu_open(false);
         self.ui.invoke_focus_list();
         self.act(action);
@@ -565,7 +638,7 @@ impl State {
             New(end) if !self.files.is_searching() => {
                 let (title, name) = match end {
                     "docx" => ("Dokumen Word baru", "Dokumen baru"),
-                    "xlsx" => ("Lembar Excel baru", "Lembar baru"),
+                    "xlsx" => ("Spreadsheet Excel baru", "Spreadsheet baru"),
                     "pptx" => ("Presentasi baru", "Presentasi baru"),
                     _ => ("Dokumen teks baru", "Catatan baru"),
                 };
@@ -578,7 +651,7 @@ impl State {
                 };
             }
             Contents if !self.files.is_searching() => {
-                let text = "Mencari di Word, Excel, PowerPoint, PDF, dan teks di folder ini dan di dalamnya. PDF hasil pindai tidak punya teks, jadi tidak ikut.";
+                let text = "Mencari di Word, Excel, PowerPoint, PDF, dan teks di folder ini dan di dalamnya. PDF hasil scan tidak punya teks, jadi tidak ikut.";
                 return self.ask_for(Ask::Contents, "Cari kata di isi dokumen", text, "Kata yang dicari", "", "Cari", "");
             }
             View(view) => return self.set_look(Look { view, ..self.files.look() }),
@@ -662,8 +735,8 @@ impl State {
                 let paths = self.chosen();
                 let lines: Vec<_> = paths.iter().map(|p| p.to_string_lossy()).collect();
                 return match clipboard::put_text(&lines.join("\r\n"), self.hwnd()) {
-                    Ok(()) => self.say("Alamat disalin.".into(), false),
-                    Err(_) => self.say("Papan klip sedang dipakai aplikasi lain. Coba lagi.".into(), false),
+                    Ok(()) => self.say("Path disalin.".into(), false),
+                    Err(_) => self.say("Clipboard sedang dipakai aplikasi lain. Coba lagi.".into(), false),
                 };
             }
             Pin => {
@@ -673,6 +746,16 @@ impl State {
                     }
                 }
                 return self.pins_changed();
+            }
+            // Both may run a loop of their own, so not inside of a callback.
+            Program(which) => {
+                let path = self.chosen().swap_remove(0);
+                return on_ui(move |s| {
+                    let result = s.programs.borrow().get(which).map(|p| (p.name.clone(), p.open(s.hwnd(), &path)));
+                    if let Some((name, Err(error))) = result {
+                        s.say(format!("{name} tidak bisa dibuka. ({error})"), false);
+                    }
+                });
             }
             Properties => return self.show_properties(self.chosen()),
             WindowsMenu => return self.windows_menu(self.chosen()),
@@ -691,7 +774,22 @@ impl State {
             }
             OpenTab => self.open_tab(first.path),
             OpenWith => {
-                thread::spawn(move || system::run(&first.path, "openas"));
+                on_ui(move |s| {
+                    if let Err(error) = programs::choose(s.hwnd(), &first.path) {
+                        s.say(format!("Daftar aplikasi tidak bisa dibuka. ({})", error.message()), false);
+                    }
+                });
+            }
+            Share => {
+                thread::spawn(move || {
+                    let title = if count == 1 { first.name } else { format!("{count} file") };
+                    let files = shell::to_share(&paths);
+                    on_ui(move |s| {
+                        if let Err(error) = files.and_then(|files| shell::share(s.hwnd(), title, files)) {
+                            s.say(format!("Jendela Bagikan tidak bisa dibuka. ({})", error.message()), false);
+                        }
+                    });
+                });
             }
             Edit | Print | Admin => {
                 thread::spawn(move || {
@@ -726,7 +824,7 @@ impl State {
                     self.files.set_cut(if action == Cut { paths } else { Vec::new() });
                     self.selection_changed();
                 }
-                Err(_) => self.say("Papan klip sedang dipakai aplikasi lain. Coba lagi.".into(), false),
+                Err(_) => self.say("Clipboard sedang dipakai aplikasi lain. Coba lagi.".into(), false),
             },
             Duplicate if !self.files.is_searching() => self.change(Change::Copy { files: paths, to: self.here() }),
             Shortcut => {
@@ -808,30 +906,30 @@ impl State {
                 "",
             ),
             Unzip if extension(&first) == "zip" => self.unzip(first.path, None),
-            Unzip => self.start_job("Mengeluarkan isi arsip", move |p| {
-                Ok(Finished::Made("Isi arsip sudah dikeluarkan".into(), vec![archive::unpack_other(&first.path, p)?]))
+            Unzip => self.start_job("Extract arsip", move |p| {
+                Ok(Finished::Made("Arsip sudah di-extract".into(), vec![archive::unpack_other(&first.path, p)?]))
             }),
             _ => {}
         }
     }
 
     fn unzip(&self, path: PathBuf, password: Option<String>) {
-        self.start_job("Mengeluarkan isi arsip", move |p| match archive::unpack(&path, password.as_deref(), p) {
+        self.start_job("Extract arsip", move |p| match archive::unpack(&path, password.as_deref(), p) {
             Err(error) if error == archive::LOCKED || error == archive::WRONG_PASSWORD => Ok(Finished::Locked(path, error)),
-            made => Ok(Finished::Made("Isi arsip sudah dikeluarkan".into(), vec![made?])),
+            made => Ok(Finished::Made("Arsip sudah di-extract".into(), vec![made?])),
         });
     }
 
     pub fn make_links(&self, files: Vec<PathBuf>, to: PathBuf, place: &'static str) {
-        self.start_job("Membuat pintasan", move |_| {
+        self.start_job("Membuat shortcut", move |_| {
             let mut made = Vec::new();
             for file in &files {
                 let name = file.file_name().map_or_else(|| folder_name(file).replace(':', ""), |n| n.to_string_lossy().into_owned());
                 let link = ops::free_path(&to, &name, "lnk");
-                shell::make_shortcut(file, &link).map_err(|e| format!("Pintasan tidak bisa dibuat. ({})", e.message()))?;
+                shell::make_shortcut(file, &link).map_err(|e| format!("Shortcut tidak bisa dibuat. ({})", e.message()))?;
                 made.push(link);
             }
-            Ok(Finished::Made(format!("{} pintasan {place}", made.len()), made))
+            Ok(Finished::Made(format!("{} shortcut {place}", made.len()), made))
         });
     }
 
@@ -857,8 +955,8 @@ impl State {
 
     fn windows(&self, name: &'static str, files: Vec<PathBuf>) {
         on_ui(move |s| {
-            if shell::command(s.hwnd(), &files, name).is_err() {
-                s.say("Windows tidak bisa melakukan ini. File-nya tidak berubah.".into(), false);
+            if let Err(error) = shell::command(s.hwnd(), &files, name) {
+                s.say(format!("Windows tidak bisa melakukan ini. File-nya tidak berubah. ({})", error.message()), false);
             }
         });
     }
@@ -873,8 +971,9 @@ impl State {
     fn terminal(&self, folder: PathBuf) {
         use std::os::windows::process::CommandExt;
         const NEW_CONSOLE: u32 = 0x10;
-        let start = |program: &str| std::process::Command::new(program).current_dir(&folder).creation_flags(NEW_CONSOLE).spawn();
-        if start("wt.exe").or_else(|_| start("powershell.exe")).is_err() {
+        let start = |program: &str, words: &[&str]| std::process::Command::new(program).args(words).current_dir(&folder).creation_flags(NEW_CONSOLE).spawn();
+        // Without the dot, Windows Terminal may start in the home folder.
+        if start("wt.exe", &["-d", "."]).or_else(|_| start("powershell.exe", &[])).is_err() {
             self.say("Terminal tidak bisa dibuka.".into(), false);
         }
     }
@@ -957,7 +1056,7 @@ impl State {
                 }
                 Ok(plan) => {
                     let text = format!(
-                        "{} file di folder ini akan dipindah ke folder Dokumen, Gambar, Video, dan seterusnya. Folder yang sudah ada tidak disentuh, dan bisa diurungkan.",
+                        "{} file di folder ini akan dipindah ke folder Dokumen, Gambar, Video, dan seterusnya. Folder yang sudah ada tidak disentuh, dan bisa di-undo.",
                         plan.len()
                     );
                     self.ask_for(Ask::Tidy(plan), "Kelompokkan file per jenis?", &text, "", "", "Kelompokkan", "");
@@ -1060,7 +1159,7 @@ impl State {
             return;
         }
         let Some((done, change)) = self.undo.borrow_mut().pop() else {
-            return self.say("Tidak ada yang bisa diurungkan.".into(), false);
+            return self.say("Tidak ada yang bisa di-undo.".into(), false);
         };
         let owner = self.hwnd();
         self.changing.update(|n| n + 1);
@@ -1089,7 +1188,7 @@ impl State {
             return;
         }
         let Some(changes) = self.redo.borrow_mut().pop() else {
-            return self.say("Tidak ada yang bisa diulangi.".into(), false);
+            return self.say("Tidak ada yang bisa di-redo.".into(), false);
         };
         let owner = self.hwnd();
         self.changing.update(|n| n + changes.len() as u32);
@@ -1104,7 +1203,7 @@ impl State {
                     state.changed(&change, result);
                     *state.redo.borrow_mut() = rest;
                     if fine {
-                        state.say("Sudah diulangi".into(), true);
+                        state.say("Sudah di-redo".into(), true);
                     }
                 });
             }
@@ -1119,8 +1218,31 @@ impl State {
         let app = self.app();
         app.set_notice(text.into());
         app.set_notice_undo(undo);
+        app.set_notice_open("".into());
         app.set_job_percent(-1);
-        self.notice.start(TimerMode::SingleShot, Duration::from_secs(10), || with_state(|s| s.hide_notice()));
+        self.notice.start(TimerMode::SingleShot, Duration::from_secs(5), || with_state(|s| s.hide_notice()));
+    }
+
+    /// Puts a button on the notice that opens what a job made.
+    fn offer(&self, made: &[PathBuf]) {
+        let target = match made {
+            [one] => Some(one.as_path()),
+            _ => made.first().and_then(|first| first.parent()),
+        };
+        let Some(target) = target else { return };
+        let folder = target.is_dir();
+        // Several new files in the open folder are already on screen, and selected.
+        if folder && target == self.here() && !self.files.is_searching() {
+            return;
+        }
+        *self.made.borrow_mut() = target.to_owned();
+        self.app().set_notice_open(if folder { "Buka folder" } else { "Buka" }.into());
+    }
+
+    pub fn notice_open(&self) {
+        self.hide_notice();
+        let target = self.made.borrow().clone();
+        if target.is_dir() { self.go(target) } else { self.open_file(target) }
     }
 
     pub fn hide_notice(&self) {
@@ -1172,10 +1294,11 @@ impl State {
             Err(error) => self.say(error, false),
             Ok(Finished::Say(text)) if text.is_empty() => {}
             Ok(Finished::Say(text)) => self.say(text, false),
-            Ok(Finished::Locked(path, text)) => self.ask_for(Ask::OpenZip(path), "Keluarkan isinya", &text, "Kata sandi", "", "Buka", ""),
+            Ok(Finished::Locked(path, text)) => self.ask_for(Ask::OpenZip(path), "Extract", &text, "Kata sandi", "", "Buka", ""),
             Ok(Finished::Made(text, made)) => {
                 *self.reveal.borrow_mut() = made.clone();
                 self.say(text, !made.is_empty());
+                self.offer(&made);
                 if !made.is_empty() {
                     self.remember(Done { created: made, ..Default::default() }, None);
                 }
@@ -1280,7 +1403,7 @@ impl State {
                     return Err("Nama ini sudah dipakai di folder ini.".into());
                 }
                 let changed = target.extension() != path.extension() && !path.is_dir();
-                Ok(if changed { "Akhiran file berubah, jadi file mungkin tidak bisa dibuka lagi.".into() } else { String::new() })
+                Ok(if changed { "Ekstensi file berubah, jadi file mungkin tidak bisa dibuka lagi.".into() } else { String::new() })
             }),
             Some(Ask::RenameMany(files)) => numbered(files, &field).map(|new| preview(&new)),
             Some(Ask::ReplaceInNames(files)) => {
@@ -1452,7 +1575,7 @@ impl State {
             title: "Kirim lewat HP atau laptop".into(),
             label: "Teks yang bisa diambil di sana".into(),
             text: format!(
-                "HP: pindai dengan kamera. Laptop: di Laci pilih Kirim ke laptop, atau buka alamat ini di browser.\n\n\
+                "HP: scan dengan kamera. Laptop: di Laci pilih Kirim ke laptop, atau buka alamat ini di browser.\n\n\
                  Semua harus di Wi-Fi yang sama.{offer} Kiriman masuk ke Downloads, folder Dari HP."
             )
             .into(),
@@ -1466,7 +1589,7 @@ impl State {
     /// The phones and laptops that need no code, the newest first.
     pub fn show_devices(&self) {
         let devices: Vec<_> =
-            system::load_devices().into_iter().rev().map(|d| Switch { text: d.name.into(), on: d.looks }).collect();
+            system::load_devices().into_iter().rev().map(|d| Switch { text: d.name.into(), on: d.looks, ..Default::default() }).collect();
         self.app().set_devices(ModelRc::new(VecModel::from(devices)));
     }
 
