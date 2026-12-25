@@ -363,8 +363,14 @@ fn look_in(request: &mut Request, share: &Share, fetch: bool) -> Outcome<Answer>
                 let (name, path, about) = (quoted(&i.name), quoted(&i.path), quoted(&i.about));
                 format!("{{\"name\":{name},\"path\":{path},\"about\":{about},\"folder\":{}}}", i.folder)
             };
-            let items: Vec<String> = items.into_iter().map(item).collect();
-            plain(200, format!("{{\"items\":[{}],\"more\":{more}}}", items.join(",")))
+            let json = |items: Vec<look::Item>| items.into_iter().map(item).collect::<Vec<_>>().join(",");
+            let mut text = format!("{{\"items\":[{}],\"more\":{more}", json(items));
+            // An older app does not look at these.
+            if path.is_empty() && query.trim().is_empty() {
+                let (recent, pins) = look::shortcuts(&desk);
+                text += &format!(",\"recent\":[{}],\"pins\":[{}]", json(recent), json(pins));
+            }
+            plain(200, text + "}")
         })
     };
     Ok(made.unwrap_or_else(|error| plain(404, error)))
@@ -601,13 +607,23 @@ mod tests {
 
         // Looking into the folders: only with a key that may, and only while it may.
         let look = |what: &str, key: &str, path: &str| safely(&format!("{base}{what}"), &format!("{key}\n{path}"));
-        let desk = || look::desk_of(vec![("Documents", root.clone())]);
+        fs::create_dir(root.join("Sematan")).unwrap();
+        let desk = || {
+            let (file, pin) = (root.join("Laporan & é.txt"), root.join("Sematan"));
+            look::Desk { recent: Box::new(move || vec![file.clone()]), pins: Box::new(move || vec![pin.clone()]), ..look::desk_of(vec![("Documents", root.clone())]) }
+        };
         assert!(look("lihat", key, "").contains("403"), "off until the user allows it");
         phone.let_look(vec![known.clone()], desk());
         for stranger in [key, "", "salah"] {
-            assert!(look("lihat", stranger, "").contains("403") && look("lihat-ambil", stranger, "Documents/Laporan & é.txt").contains("403"));
+            let refused = look("lihat", stranger, "");
+            assert!(refused.contains("403") && !refused.contains("recent") && !refused.contains("Laporan"));
+            assert!(look("lihat-ambil", stranger, "Documents/Laporan & é.txt").contains("403"));
         }
-        assert_eq!(body(look("lihat", &known, "")), r#"{"items":[{"name":"Documents","path":"Documents","about":"","folder":true}],"more":false}"#);
+        let first = body(look("lihat", &known, ""));
+        assert!(first.starts_with(r#"{"items":[{"name":"Documents","path":"Documents","about":"","folder":true}],"more":false,"#), "an older app reads this");
+        assert!(first.contains(r#""recent":[{"name":"Laporan & é.txt","path":"Documents/Laporan & é.txt","about":"11 B, "#));
+        assert!(first.ends_with(r#""pins":[{"name":"Sematan","path":"Documents/Sematan","about":"","folder":true}]}"#));
+        assert!(!look("lihat", &known, "Documents").contains("recent") && !look("lihat", &known, "\nlaporan").contains("recent"));
         assert!(look("lihat", &known, "Documents").contains(r#""path":"Documents/Laporan & é.txt""#));
         assert!(look("lihat", &known, "\nlaporan").contains(r#""about":"Di Documents""#));
         assert!(look("lihat-ambil", &known, "Documents/Laporan & é.txt").ends_with("isi laporan"));
@@ -670,7 +686,12 @@ mod tests {
         })
         .unwrap();
         let (mut keys, laptop) = (vec![key], root.join("laptop"));
-        let desk = || look::desk_of(["Documents", "Downloads", "Desktop", "D:"].map(|f| (f, laptop.join(f.trim_end_matches(':')))).to_vec());
+        let desk = || {
+            let (documents, pinned) = (laptop.join("Documents"), laptop.join("D/Kantor"));
+            let recent = move || fs::read_dir(&documents).into_iter().flatten().flatten().map(|f| f.path()).collect();
+            let places = ["Desktop", "Documents", "Downloads", "Pictures", "D:"].map(|f| (f, laptop.join(f.trim_end_matches(':'))));
+            look::Desk { recent: Box::new(recent), pins: Box::new(move || vec![pinned.clone()]), ..look::desk_of(places.to_vec()) }
+        };
         phone.let_look(keys.clone(), desk());
         phone.offer(offered);
         phone.offer_text("Teks dari laptop".into());
