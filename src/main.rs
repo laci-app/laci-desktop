@@ -19,6 +19,7 @@ mod pdf_edit;
 mod pdf_stamp;
 mod phone;
 mod pictures;
+mod programs;
 mod scan;
 mod secure;
 mod shell;
@@ -76,8 +77,33 @@ const SORTS: [SortBy; 5] = [SortBy::Name, SortBy::Modified, SortBy::Size, SortBy
 #[derive(Clone, Default)]
 struct Trail {
     here: PathBuf,
-    back: Vec<PathBuf>,
-    forward: Vec<PathBuf>,
+    /// What is on screen in place of the folder. Only kept here while another tab is open.
+    results: Option<Results>,
+    back: Vec<Step>,
+    forward: Vec<Step>,
+}
+
+/// A place in the history of a tab.
+#[derive(Clone)]
+struct Step {
+    here: PathBuf,
+    results: Option<Results>,
+}
+
+/// A list that is not a folder, exactly as it was left: a search, or what a tool found.
+#[derive(Clone)]
+struct Results {
+    query: SharedString,
+    filter: Filter,
+    label: SharedString,
+    title: SharedString,
+    summary: SharedString,
+    message: SharedString,
+    sort_column: i32,
+    list: Vec<Entry>,
+    selected: std::collections::BTreeSet<usize>,
+    cursor: i32,
+    scroll: f32,
 }
 
 /// What the open dialog is for.
@@ -125,6 +151,11 @@ struct State {
     /// Raised for every folder or search, so a late answer to an old one is ignored.
     ticket: Arc<AtomicU64>,
     menu: RefCell<Vec<Action>>,
+    submenu: RefCell<Vec<Action>>,
+    /// What "Buka dengan" offers at the moment.
+    programs: RefCell<Vec<programs::Program>>,
+    /// What the button on the notice opens.
+    made: RefCell<PathBuf>,
     ask: RefCell<Option<Ask>>,
     /// A change of files is running. An undo now would take back the one before it.
     changing: Cell<u32>,
@@ -196,9 +227,10 @@ impl State {
 
     /// Goes to a folder and remembers the current one for "back".
     fn go(&self, path: PathBuf) {
+        let results = self.results();
         self.trail(|t| {
-            if t.here != path && !t.here.as_os_str().is_empty() {
-                t.back.push(std::mem::replace(&mut t.here, path));
+            if (results.is_some() || t.here != path) && !t.here.as_os_str().is_empty() {
+                t.back.push(Step { here: std::mem::replace(&mut t.here, path), results });
                 t.forward.clear();
             } else {
                 t.here = path;
@@ -209,11 +241,15 @@ impl State {
 
     fn back(&self) {
         // From a list of results, back means the folder they were asked for in.
-        if self.files.is_searching() {
+        if let Some(results) = self.results() {
+            self.trail(|t| t.forward.push(Step { here: t.here.clone(), results: Some(results) }));
             return self.show();
         }
         let moved = self.trail(|t| {
-            t.back.pop().map(|to| t.forward.push(std::mem::replace(&mut t.here, to))).is_some()
+            let Some(to) = t.back.pop() else { return false };
+            t.forward.push(Step { here: std::mem::replace(&mut t.here, to.here), results: None });
+            t.results = to.results;
+            true
         });
         if moved {
             self.show();
@@ -221,15 +257,73 @@ impl State {
     }
 
     fn forward(&self) {
+        let results = self.results();
         let moved = self.trail(|t| {
-            t.forward.pop().map(|to| t.back.push(std::mem::replace(&mut t.here, to))).is_some()
+            let Some(to) = t.forward.pop() else { return false };
+            // Results lie on top of their folder, and going back from them already leads there.
+            if results.is_some() || to.results.is_none() || to.here != t.here {
+                t.back.push(Step { here: t.here.clone(), results });
+            }
+            (t.here, t.results) = (to.here, to.results);
+            true
         });
         if moved {
             self.show();
         }
     }
 
+    /// What is on screen, if it is not a folder.
+    fn results(&self) -> Option<Results> {
+        let app = self.app();
+        self.files.is_searching().then(|| Results {
+            query: app.get_query(),
+            filter: self.files.filter(),
+            label: app.get_here(),
+            title: app.get_title(),
+            summary: app.get_summary(),
+            message: app.get_message(),
+            sort_column: app.get_sort_column(),
+            list: self.files.all(),
+            selected: self.files.selected(),
+            cursor: app.get_cursor(),
+            scroll: self.ui.invoke_scroll_place(),
+        })
+    }
+
+    fn show_results(&self, old: Results) {
+        let ticket = self.next_ticket();
+        let app = self.app();
+        app.set_query(old.query);
+        app.set_here(old.label);
+        app.set_title(old.title);
+        app.set_summary(old.summary);
+        app.set_sort_column(old.sort_column);
+        self.files.set_filter(old.filter);
+        self.fill(old.list, true, old.message.into());
+        self.show_filters();
+        if self.files.len() == 0 && !app.get_query().is_empty() {
+            // It may have been left while the names were still being read.
+            return self.search(app.get_query().into());
+        }
+        self.files.select(old.selected);
+        app.set_cursor(old.cursor);
+        self.anchor.set(old.cursor.max(0) as usize);
+        self.selection_changed();
+        // The list knows its height only after it was drawn once.
+        Timer::single_shot(Duration::from_millis(50), move || {
+            with_state(|s| {
+                if s.ticket.load(Ordering::Relaxed) == ticket {
+                    s.ui.invoke_scroll_to(old.scroll);
+                }
+            });
+        });
+        // Something may have been deleted or renamed meanwhile.
+        self.refresh();
+    }
+
     fn open_tab(&self, path: PathBuf) {
+        let results = self.results();
+        self.trail(|t| t.results = results);
         self.tabs.borrow_mut().push(Trail { here: path, ..Default::default() });
         self.active.set(self.tabs.borrow().len() - 1);
         self.show();
@@ -237,6 +331,8 @@ impl State {
 
     fn pick_tab(&self, index: usize) {
         if index < self.tabs.borrow().len() && index != self.active.get() {
+            let results = self.results();
+            self.trail(|t| t.results = results);
             self.active.set(index);
             self.show();
         }
@@ -291,7 +387,10 @@ impl State {
         app.set_crumbs(ModelRc::new(VecModel::from(crumbs)));
         self.show_tabs();
         self.read_tree();
-        self.load(false);
+        match self.trail(|t| t.results.take()) {
+            Some(results) => self.show_results(results),
+            None => self.load(false),
+        }
     }
 
     /// Reads the list again. Selection and place stay.
@@ -458,7 +557,7 @@ impl State {
     }
 
     fn show_switches(&self) {
-        let switches = actions::SWITCHES.map(|(action, text)| Switch { text: text.into(), on: self.is_on(action) });
+        let switches = actions::SWITCHES.map(|(action, text, note)| Switch { text: text.into(), note: note.into(), on: self.is_on(action) });
         self.app().set_switches(ModelRc::new(VecModel::from_iter(switches)));
     }
 
@@ -640,7 +739,7 @@ impl State {
 
     fn pins_changed(&self) {
         if let Err(error) = system::save_pins(&self.pins.borrow()) {
-            self.say(format!("Sematan tidak tersimpan. ({error})"), false);
+            self.say(format!("Pin tidak tersimpan. ({error})"), false);
         }
         self.show_sidebar();
     }
@@ -840,15 +939,19 @@ impl State {
             self.go(entry.path);
             return;
         }
+        self.open_file(entry.path);
+    }
+
+    fn open_file(&self, path: PathBuf) {
         // Starting a program can take a while.
         thread::spawn(move || {
             // A shortcut to a folder opens here, and not in Explorer.
-            if let Some(folder) = shell::folder_of_shortcut(&entry.path) {
+            if let Some(folder) = shell::folder_of_shortcut(&path) {
                 return on_ui(move |s| s.go(folder));
             }
-            if !system::run(&entry.path, "") {
+            if !system::run(&path, "") {
                 on_ui(move |state| {
-                    state.say(format!("{} tidak bisa dibuka. File-nya tidak berubah.", entry.name), false);
+                    state.say(format!("{} tidak bisa dibuka. File-nya tidak berubah.", folder_name(&path)), false);
                 });
             }
         });
@@ -1408,6 +1511,9 @@ fn main() -> Result<(), slint::PlatformError> {
         used
     });
 
+    app.on_menu_enter(|index| with_state(|s| s.menu_enter(index as usize)));
+    app.on_submenu_pick(|index| with_state(|s| s.submenu_pick(index as usize)));
+    app.on_notice_open_made(|| with_state(|s| s.notice_open()));
     app.on_context(|index, x, y| with_state(|s| s.open_menu(index, x, y)));
     app.on_tools_menu(|x, y| with_state(|s| s.show_menu(actions::for_folder(), x, y)));
     app.on_menu_pick(|index| with_state(|s| s.menu_pick(index as usize)));
@@ -1506,6 +1612,9 @@ fn main() -> Result<(), slint::PlatformError> {
         open: Arc::default(),
         ticket: Arc::default(),
         menu: RefCell::default(),
+        submenu: RefCell::default(),
+        programs: RefCell::default(),
+        made: RefCell::default(),
         ask: RefCell::default(),
         changing: Cell::default(),
         undo: RefCell::default(),
