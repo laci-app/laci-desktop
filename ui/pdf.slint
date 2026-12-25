@@ -399,7 +399,7 @@ export component PdfEditor inherits Rectangle {
                         horizontal-stretch: 1;
                         min-width: 40px;
                     }
-                    IconButton { icon: "undo"; label: "Urungkan  Ctrl+Z"; enabled: Pdf.can-undo; clicked => { Pdf.act(PdfDo.undo); } }
+                    IconButton { icon: "undo"; label: "Undo  Ctrl+Z"; enabled: Pdf.can-undo; clicked => { Pdf.act(PdfDo.undo); } }
                     TextButton { text: "Simpan"; primary: true; enabled: Pdf.changed; clicked => { Pdf.act(PdfDo.save); } }
                 }
                 Rectangle { height: 1px; background: Theme.line; }
