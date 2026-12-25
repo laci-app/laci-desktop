@@ -108,7 +108,7 @@ pub fn kind_name(entry: &Entry) -> String {
     let end = extension(&entry.name).to_uppercase();
     match group {
         Group::Picture | Group::Video | Group::Music | Group::Archive => format!("{} {end}", group.label()),
-        Group::Other if end == "LNK" => "Pintasan".into(),
+        Group::Other if end == "LNK" => "Shortcut".into(),
         // A long "extension" is only a dot in the name.
         Group::Other if end.is_empty() || end.len() > 5 => "File".into(),
         Group::Other => format!("File {end}"),
