@@ -43,6 +43,7 @@ export struct Place {
 
 export struct Switch {
     text: string,
+    note: string,
     on: bool,
 }
 
@@ -156,6 +157,16 @@ export global App {
     // This menu is a choice, so it has room for check marks.
     in-out property <bool> menu-checks;
     in-out property <int> menu-cursor: -1;
+    // The submenu beside the menu, only for the menu of the files and the empty space.
+    in-out property <bool> menu-hover;
+    in-out property <length> menu-row-y;
+    in-out property <[MenuEntry]> submenu;
+    in-out property <bool> submenu-checks;
+    in-out property <int> submenu-cursor: -1;
+    in-out property <int> submenu-of: -1;
+    in-out property <length> submenu-y;
+    callback menu-enter(int);
+    callback submenu-pick(int);
     in-out property <length> menu-x;
     in-out property <length> menu-y;
     // Where the menu opens when a key asks for it.
@@ -196,6 +207,9 @@ export global App {
     // The bar at the bottom.
     in property <string> notice;
     in property <bool> notice-undo;
+    // The words on the button that opens what was made, or empty.
+    in property <string> notice-open;
+    callback notice-open-made();
     // -1 while no job runs.
     in property <int> job-percent: -1;
     callback notice-action();
@@ -617,25 +631,16 @@ component TabItem inherits Rectangle {
     }
 }
 
-component Menu inherits FocusScope {
+component MenuList inherits Rectangle {
+    in property <[MenuEntry]> entries;
+    in property <bool> checks;
     in property <length> room;
+    in-out property <int> cursor;
+    callback picked(int);
+    // The cursor came to an entry that is at this height in the window.
+    callback reached(length);
     width: 272px;
     height: min(box.preferred-height, room);
-    init => { self.focus(); }
-    key-pressed(event) => {
-        if event.text == Key.Escape {
-            App.menu-open = false;
-        } else if event.text == Key.DownArrow {
-            App.menu-cursor = mod(App.menu-cursor + 1, App.menu.length);
-        } else if event.text == Key.UpArrow {
-            App.menu-cursor = App.menu-cursor <= 0 ? App.menu.length - 1 : App.menu-cursor - 1;
-        } else if (event.text == Key.Return || event.text == " ") && App.menu-cursor >= 0 {
-            App.menu-pick(App.menu-cursor);
-        } else if event.text == Key.RightArrow && App.menu-cursor >= 0 && App.menu[App.menu-cursor].more {
-            App.menu-pick(App.menu-cursor);
-        }
-        return accept;
-    }
     Rectangle {
         background: Theme.card;
         border-width: 1px;
@@ -649,7 +654,7 @@ component Menu inherits FocusScope {
         content-height: box.preferred-height;
         box := VerticalLayout {
             padding: 6px;
-            for entry[i] in App.menu : VerticalLayout {
+            for entry[i] in entries : VerticalLayout {
                 if entry.line : Rectangle {
                     height: 9px;
                     Rectangle { height: 1px; background: Theme.line; }
@@ -657,30 +662,83 @@ component Menu inherits FocusScope {
                 Rectangle {
                     height: 30px;
                     border-radius: 6px;
-                    background: App.menu-cursor == i ? Theme.hover : transparent;
+                    background: cursor == i ? Theme.hover : transparent;
                     accessible-role: list-item;
                     accessible-label: entry.checked ? entry.text + ", dipilih" : entry.text;
-                    accessible-action-default => { App.menu-pick(i); }
+                    accessible-action-default => { picked(i); }
+                    property <bool> current: cursor == i;
+                    changed current => { if current { reached(self.absolute-position.y); } }
                     HorizontalLayout {
                         padding-left: 10px;
                         padding-right: 10px;
                         spacing: 10px;
-                        if App.menu-checks : VerticalLayout {
+                        if checks : VerticalLayout {
                             alignment: center;
                             Icon { name: "check"; visible: entry.checked; width: 16px; height: 16px; }
                         }
-                        Text { text: entry.text; color: entry.danger ? Theme.danger : Theme.fg; font-size: Theme.body; vertical-alignment: center; horizontal-stretch: 1; }
+                        Text { text: entry.text; color: entry.danger ? Theme.danger : Theme.fg; font-size: Theme.body; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                         if entry.keys != "" : Text { text: entry.keys; color: Theme.fg-muted; font-size: Theme.caption; vertical-alignment: center; }
                         if entry.more : VerticalLayout { alignment: center; Icon { name: "forward"; width: 14px; height: 14px; colorize: Theme.fg-muted; } }
                     }
                     TouchArea {
-                        moved => { App.menu-cursor = i; }
-                        changed has-hover => { if self.has-hover { App.menu-cursor = i; } }
-                        clicked => { App.menu-pick(i); }
+                        moved => { cursor = i; }
+                        changed has-hover => { if self.has-hover { cursor = i; } }
+                        clicked => { picked(i); }
                     }
                 }
             }
         }
+    }
+}
+
+component Menu inherits FocusScope {
+    in property <length> room;
+    property <bool> inside: App.submenu.length > 0 && App.submenu-cursor >= 0;
+    property <int> cursor: App.menu-cursor;
+    width: list.width;
+    height: list.height;
+    init => { self.focus(); }
+    key-pressed(event) => {
+        if inside {
+            if event.text == Key.Escape || event.text == Key.LeftArrow {
+                App.submenu-cursor = -1;
+            } else if event.text == Key.DownArrow {
+                App.submenu-cursor = mod(App.submenu-cursor + 1, App.submenu.length);
+            } else if event.text == Key.UpArrow {
+                App.submenu-cursor = App.submenu-cursor <= 0 ? App.submenu.length - 1 : App.submenu-cursor - 1;
+            } else if event.text == Key.Return || event.text == " " {
+                App.submenu-pick(App.submenu-cursor);
+            }
+            return accept;
+        }
+        if event.text == Key.Escape {
+            App.menu-open = false;
+        } else if event.text == Key.DownArrow {
+            App.menu-cursor = mod(App.menu-cursor + 1, App.menu.length);
+        } else if event.text == Key.UpArrow {
+            App.menu-cursor = App.menu-cursor <= 0 ? App.menu.length - 1 : App.menu-cursor - 1;
+        } else if App.menu-cursor >= 0 && App.menu[App.menu-cursor].more && (event.text == Key.Return || event.text == " " || event.text == Key.RightArrow) {
+            App.menu-pick(App.menu-cursor);
+            if App.menu-hover && App.submenu.length > 0 { App.submenu-cursor = 0; }
+        } else if (event.text == Key.Return || event.text == " ") && App.menu-cursor >= 0 {
+            App.menu-pick(App.menu-cursor);
+        }
+        return accept;
+    }
+    // A short rest, so that the way to the submenu may lead over other entries.
+    changed cursor => { rest.restart(); }
+    rest := Timer {
+        interval: 180ms;
+        running: App.menu-hover && App.menu-cursor >= 0 && App.menu-cursor != App.submenu-of;
+        triggered => { App.menu-enter(App.menu-cursor); }
+    }
+    list := MenuList {
+        entries: App.menu;
+        checks: App.menu-checks;
+        room: root.room;
+        cursor <=> App.menu-cursor;
+        picked(i) => { App.menu-pick(i); }
+        reached(y) => { App.menu-row-y = y; }
     }
 }
 
@@ -749,8 +807,13 @@ component DialogBox inherits FocusScope {
                     alignment: start;
                     Segments { labels: ["Ikut Windows", "Terang", "Gelap"]; current: App.theme; picked(i) => { App.set-theme(i); } }
                 }
-                VerticalLayout {
-                    for switch[i] in App.switches : SwitchRow { text: switch.text; on: switch.on; flipped => { App.flip(i); } }
+                // Scrolls when the window is too low for all of them.
+                Flickable {
+                    height: min(App.switches.length * 50px, max(100px, root.height - 330px));
+                    content-height: App.switches.length * 50px;
+                    VerticalLayout {
+                        for switch[i] in App.switches : SwitchRow { text: switch.text; note: switch.note; on: switch.on; flipped => { App.flip(i); } }
+                    }
                 }
                 if App.devices.length > 0 : HorizontalLayout {
                     alignment: start;
@@ -818,9 +881,13 @@ component NoticeBar inherits Rectangle {
         spacing: 8px;
         Text { text: App.notice; color: Theme.primary-fg; font-size: Theme.body; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
         if App.job-percent >= 0 : Text { text: App.job-percent + "%"; color: Theme.primary-fg; font-size: Theme.body; font-weight: 600; vertical-alignment: center; }
+        if App.job-percent < 0 && App.notice-open != "" : VerticalLayout {
+            alignment: center;
+            TextButton { text: App.notice-open; ink: Theme.primary-fg; clicked => { App.notice-open-made(); } }
+        }
         if App.job-percent >= 0 || App.notice-undo : VerticalLayout {
             alignment: center;
-            TextButton { text: App.job-percent >= 0 ? "Batalkan" : "Urungkan"; ink: Theme.primary-fg; clicked => { App.notice-action(); } }
+            TextButton { text: App.job-percent >= 0 ? "Batalkan" : "Undo"; ink: Theme.primary-fg; clicked => { App.notice-action(); } }
         }
         if App.job-percent < 0 : VerticalLayout {
             alignment: center;
@@ -858,6 +925,8 @@ export component AppWindow inherits Window {
     }
 
     public function show-row(line: int) { list.ensure-row-visible(line, ScrollBehavior.instant); }
+    public function scroll-place() -> length { return list.content-y; }
+    public function scroll-to(y: length) { list.content-y = y; }
     public function focus-address() { App.typing = true; }
     public function focus-list() {
         if Pdf.open { Pdf.focus-asked += 1; } else { keys.focus(); }
@@ -963,7 +1032,7 @@ export component AppWindow inherits Window {
                         alignment: start;
                         spacing: 2px;
                         for place in App.places : SideItem { place: place; }
-                        if App.pins.length > 0 : SideTitle { text: "Disematkan"; }
+                        if App.pins.length > 0 : SideTitle { text: "Pin"; }
                         for place in App.pins : SideItem { place: place; }
                         SideTitle { text: "Drive"; }
                         for place in App.drives : SideItem { place: place; }
@@ -1093,7 +1162,7 @@ export component AppWindow inherits Window {
                                 if App.selected > 0 || !App.listing : IconButton {
                                     label: "Lainnya";
                                     icon: "more";
-                                    clicked => { App.context(App.selected > 0 ? -2 : -1, self.absolute-position.x, self.absolute-position.y + 40px); }
+                                    clicked => { App.context(App.selected > 0 ? -4 : -3, self.absolute-position.x, self.absolute-position.y + 40px); }
                                 }
                             }
                             Rectangle { height: 8px; }
@@ -1209,10 +1278,21 @@ export component AppWindow inherits Window {
         pointer-event(event) => {
             if event.kind == PointerEventKind.down && event.button == PointerEventButton.right { App.menu-open = false; }
         }
-        Menu {
+        menu := Menu {
             x: clamp(App.menu-x, 8px, root.width - self.width - 8px);
             y: clamp(App.menu-y, 8px, max(8px, root.height - self.height - 8px));
             room: root.height - 16px;
+        }
+        if App.submenu.length > 0 : MenuList {
+            // At the left when there is no room at the right.
+            x: menu.x + menu.width + self.width + 4px <= root.width ? menu.x + menu.width - 4px : max(8px, menu.x - self.width + 4px);
+            y: clamp(App.submenu-y - 6px, 8px, max(8px, root.height - self.height - 8px));
+            entries: App.submenu;
+            checks: App.submenu-checks;
+            room: root.height - 16px;
+            cursor <=> App.submenu-cursor;
+            picked(i) => { App.submenu-pick(i); }
+            reached(y) => { App.menu-cursor = App.submenu-of; }
         }
     }
     }
