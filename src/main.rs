@@ -10,6 +10,7 @@ mod entry;
 mod files;
 mod http;
 mod index;
+mod install;
 mod laptop;
 mod look;
 mod ops;
@@ -1231,7 +1232,11 @@ fn thousands(number: usize) -> String {
 /// The title bar and the scroll bars follow the choice too.
 fn apply_theme(ui: &AppWindow, theme: i32) {
     ui.global::<App>().set_theme(theme);
-    let dark = ui.window().with_winit_window(|window| {
+    dress(ui.window(), theme, |dark| ui.invoke_use_dark(dark));
+}
+
+fn dress(window: &slint::Window, theme: i32, use_dark: impl FnOnce(bool)) {
+    let dark = window.with_winit_window(|window| {
         use winit::window::Theme;
         window.set_theme(match theme {
             1 => Some(Theme::Light),
@@ -1241,12 +1246,16 @@ fn apply_theme(ui: &AppWindow, theme: i32) {
         window.theme() == Some(Theme::Dark)
     });
     let dark = if theme == 0 { dark.unwrap_or(false) } else { theme == 2 };
-    ui.invoke_use_dark(dark);
+    use_dark(dark);
     // The same as `canvas` in theme.slint.
-    system::paint_title_bar(actions::window_handle(ui), if dark { 0x121212 } else { 0xf5f5f5 });
+    system::paint_title_bar(actions::handle_of(window), if dark { 0x121212 } else { 0xf5f5f5 });
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    if let Some(code) = install::run() {
+        std::process::exit(code);
+    }
+    install::sweep_beside_me();
     let ui = AppWindow::new()?;
     let files = Files::new(Loader::new(|job, pixels| {
         on_ui(move |state| {
